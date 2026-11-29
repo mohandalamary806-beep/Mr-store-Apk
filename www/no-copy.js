@@ -1,26 +1,16 @@
-/* MR Store — block long-press text selection, the copy/paste menu and image/link context menus.
-   Form fields (input / textarea / contenteditable) and anything with class "allow-select" are exempt. */
+/* MR Store — حماية خفيفة وواضحة الهدف:
+   - منع قائمة "حفظ الصورة" بالضغط المطوّل وسحب الصور.
+   - منع تحديد النص على عناصر الواجهة فقط (أزرار/تنقل) عشان الضغط ميعملش تحديد بالغلط.
+   النصوص المهمة (رقم الطلب، كود الخصم، العنوان، الوصف، الفاتورة) قابلة للتحديد والنسخ — ده مهم لسهولة الاستخدام وإمكانية الوصول. */
 (function () {
   'use strict';
-  var EXEMPT = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], .allow-select';
-
-  function isExempt(node) {
-    if (!node) return false;
-    var el = node.nodeType === 1 ? node : node.parentElement;   // selectstart can target a text node
-    return !!(el && el.closest && el.closest(EXEMPT));
+  var CHROME = 'button, nav, .bottom-nav, .btn, .icon-btn, .filter-tab, [role="button"]';
+  var IMAGES = 'img, picture, .product-img, .pd-thumb';
+  function within(node, sel) {
+    var el = node && (node.nodeType === 1 ? node : node.parentElement);
+    return !!(el && el.closest && el.closest(sel));
   }
-  function block(e) {
-    if (!isExempt(e.target)) e.preventDefault();
-  }
-
-  document.addEventListener('contextmenu', block, true);   // long-press menu (copy / save image / open link)
-  document.addEventListener('selectstart', block, true);   // start of a text selection
-  document.addEventListener('dragstart', block, true);     // dragging images / links
-
-  // Safety net: some Android WebViews still create a selection — clear it straight away.
-  document.addEventListener('selectionchange', function () {
-    if (isExempt(document.activeElement)) return;
-    var sel = window.getSelection && window.getSelection();
-    if (sel && !sel.isCollapsed && sel.rangeCount && !isExempt(sel.anchorNode)) sel.removeAllRanges();
-  });
+  document.addEventListener('contextmenu', function (e) { if (within(e.target, IMAGES)) e.preventDefault(); }, true);
+  document.addEventListener('dragstart', function (e) { if (within(e.target, IMAGES + ', a')) e.preventDefault(); }, true);
+  document.addEventListener('selectstart', function (e) { if (within(e.target, CHROME)) e.preventDefault(); }, true);
 })();

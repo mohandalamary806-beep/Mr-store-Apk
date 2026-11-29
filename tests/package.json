@@ -1,0 +1,11 @@
+{
+  "name": "mr-store-tests",
+  "private": true,
+  "description": "اختبارات انحدار (regression) للتطبيق: Firebase وهمي في الذاكرة + متصفح Chromium (Playwright) + محاكي لقواعد الأمان.",
+  "scripts": {
+    "install:browsers": "npx playwright install chromium",
+    "rules:build": "node ../firebase/build-rules.js",
+    "test": "node rules_selftest.js && node t_login.js && node t_order.js && node t_order2.js && node t_xss.js && node t_admin.js && node t_customer.js && node t_images.js && node t_i18n.js && node t_rules_e2e.js"
+  },
+  "devDependencies": { "playwright": "^1.45.0" }
+}

@@ -1,0 +1,33 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // صور المنتجات: قراءة عامة، رفع من الإدارة فقط (إيميل المالك الموثق أو Custom Claim: role=manager/owner)
+    match /products/{file=**} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.resource.size < 3 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*')
+        && ((request.auth.token.email_verified == true
+              && request.auth.token.email in ['mrstore010011@gmail.com', 'mohandalamary806@gmail.com'])
+            || request.auth.token.role in ['owner', 'manager']);
+      allow delete: if request.auth != null
+        && ((request.auth.token.email_verified == true
+              && request.auth.token.email in ['mrstore010011@gmail.com', 'mohandalamary806@gmail.com'])
+            || request.auth.token.role in ['owner', 'manager']);
+    }
+    // صور الحسابات: كل مستخدم في فولدره هو بس، صورة < 1MB
+    match /avatars/{uid}/{file=**} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.uid == uid
+        && request.resource.size < 1 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+    // مرفقات المرتجعات: صاحب الطلب (فولدر uid) + الإدارة تقرأ
+    match /returns/{uid}/{file=**} {
+      allow read: if request.auth != null && (request.auth.uid == uid || request.auth.token.role in ['owner', 'manager', 'support', 'orders']);
+      allow write: if request.auth != null && request.auth.uid == uid && request.resource.size < 2 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
+    }
+    match /{allPaths=**} { allow read, write: if false; }
+  }
+}

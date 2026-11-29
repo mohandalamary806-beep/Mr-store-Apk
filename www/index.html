@@ -28,6 +28,10 @@
 <!-- إضافة مكتبات Firebase للاتصال بقاعدة البيانات -->
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-storage.js"></script>
+<script src="mr-core.js"></script>
+<script src="mr-i18n.js"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
 <style>
 /* ============ TOKENS ============ */
@@ -2618,6 +2622,32 @@ body.mr-cart-view #cartDrawer .drawer-foot{flex:0 0 auto}
  body{padding-bottom:90px!important}
  body.mr-cart-view #cartDrawer,body.mr-cart-view #cartDrawer.open{bottom:90px!important;max-width:900px!important;left:50%!important;right:auto!important;transform:translateX(-50%)!important}
 }
+
+/* ===== MR: تتبع الطلب + أزرار الطلبات ===== */
+.mr-tl{display:flex;flex-direction:column;margin:10px 0 4px;}
+.mr-tl-step{display:flex;gap:10px;align-items:flex-start;position:relative;padding-bottom:10px;opacity:.5;}
+.mr-tl-step:not(:last-child)::before{content:"";position:absolute;right:11px;top:24px;bottom:0;width:2px;background:var(--line);}
+.mr-tl-step.done,.mr-tl-step.active{opacity:1;}
+.mr-tl-step.done:not(:last-child)::before{background:var(--ok);}
+.mr-tl-dot{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:12px;background:var(--paper);flex:0 0 auto;}
+.mr-tl-step.done .mr-tl-dot{border-color:var(--ok);}
+.mr-tl-step.active .mr-tl-dot{border-color:var(--denim);box-shadow:0 0 0 3px rgba(83,102,223,.18);}
+.mr-tl-txt{display:flex;flex-direction:column;font-size:.84rem;line-height:1.4;}
+.mr-tl-txt small{color:var(--ink-soft);font-size:.72rem;}
+.mr-ord-btn{padding:7px 12px;border:1.5px dashed var(--ink-soft);border-radius:var(--radius-s);background:transparent;color:var(--ink);font-weight:700;font-size:.8rem;cursor:pointer;}
+.mr-ord-danger{border-color:var(--stamp);color:var(--stamp);}
+.mr-status-select{padding:6px 8px;border:1.5px solid var(--line);border-radius:var(--radius-s);background:var(--card,var(--paper));color:var(--ink);font-weight:700;}
+.cart-variant{background:rgba(0,0,0,.05);padding:1px 8px;border-radius:999px;}
+
+/* ===== MR: فلاتر + صفوف رئيسية + طباعة الفاتورة + إتاحة ===== */
+.mr-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 16px;}
+.mr-filters select{padding:8px 10px;border:1.5px solid var(--line);border-radius:var(--radius-s);background:var(--paper);color:var(--ink);font-family:inherit;font-size:.84rem;}
+.mr-chk{display:flex;gap:6px;align-items:center;font-size:.84rem;font-weight:700;}
+.mr-row-scroll{display:flex;gap:12px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;}
+.mr-row-item{flex:0 0 min(220px,62vw);scroll-snap-align:start;}
+:focus-visible{outline:3px solid var(--denim,#5366DF);outline-offset:2px;}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important;}}
+@media print{body.mr-printing > *:not(#mrAdmModal){display:none!important;}body.mr-printing #mrAdmModal{position:static!important;background:#fff!important;padding:0!important;display:block!important;}body.mr-printing #mrAdmModal > div{box-shadow:none!important;max-height:none!important;overflow:visible!important;max-width:none!important;padding:0!important;}body.mr-printing #mrAdmModal h3,body.mr-printing #mrAdmModal button,body.mr-printing #mrAdmModal div[style*="display:flex;gap:8px"]{display:none!important;}}
 </style>
 <script src="no-copy.js"></script>
 </head>
@@ -3032,6 +3062,7 @@ body.mr-cart-view #cartDrawer .drawer-foot{flex:0 0 auto}
   </div>
   <div class="modal-body">
     <form id="checkoutForm">
+      <div id="checkoutItems" style="margin-bottom:10px;"></div>
       <div class="checkout-summary">الإجمالي المطلوب سداده: <strong id="checkoutTotal">0 ج.م</strong> (دفع عند الاستلام)</div>
       <div class="field"><label for="custName">الاسم بالكامل</label><input type="text" id="custName" required></div>
       <div class="field-row">
@@ -3039,7 +3070,9 @@ body.mr-cart-view #cartDrawer .drawer-foot{flex:0 0 auto}
         <div class="field"><label for="custCity">المحافظة</label><input type="text" id="custCity" required></div>
       </div>
       <div class="field"><label for="custAddress">العنوان بالتفصيل</label><textarea id="custAddress" rows="2" required></textarea></div>
-      <button type="submit" class="btn btn-primary btn-block">تأكيد الطلب عبر واتساب</button>
+      <div id="checkoutStatus" role="alert" style="display:none;border:1.5px dashed;border-radius:10px;padding:10px 12px;font-size:.85rem;font-weight:700;margin-bottom:10px;line-height:1.7;"></div>
+      <button type="submit" class="btn btn-primary btn-block" id="checkoutSubmitBtn">تأكيد الطلب عبر واتساب</button>
+      <button type="button" id="checkoutRetryBtn" style="display:none"></button>
     </form>
     <div class="success-view" id="successView">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
@@ -3512,14 +3545,7 @@ body.mr-cart-view #cartDrawer .drawer-foot{flex:0 0 auto}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
       </div>
       <h2>لوحة التحكم</h2>
-      <p>الصفحة دي لصاحب المتجر بس.<br>أدخل كلمة المرور أو سجّل دخول بحساب جوجل بتاعك.</p>
-      <form id="adminLoginForm">
-        <div class="field"><input type="password" id="adminPasswordInput" placeholder="كلمة المرور" required autocomplete="current-password"></div>
-        <button type="submit" class="btn btn-primary btn-block">دخول</button>
-      </form>
-      <div class="admin-login-error" id="adminLoginError">كلمة المرور غلط، جرّب تاني.</div>
-
-      <div class="admin-divider"><span>أو</span></div>
+      <p>الصفحة دي لفريق إدارة المتجر بس.<br>سجّل دخول بحساب جوجل المصرّح له.</p>
       <div class="google-signin-wrap" id="googleSignInBtn"></div>
       <div class="admin-login-error" id="googleLoginError">الحساب ده مش مسموحله يدخل لوحة التحكم.</div>
 
@@ -3560,8 +3586,11 @@ body.mr-cart-view #cartDrawer .drawer-foot{flex:0 0 auto}
         <div class="admin-toolbar">
           <div class="filter-tabs" id="adminFilterTabs">
             <button class="filter-tab active" data-status="all">الكل</button>
-            <button class="filter-tab" data-status="pending">قيد الانتظار</button>
-            <button class="filter-tab" data-status="in_transit">في الطريق 🚚</button>
+            <button class="filter-tab" data-status="pending">جديد</button>
+            <button class="filter-tab" data-status="confirming">جاري التأكيد</button>
+            <button class="filter-tab" data-status="preparing">قيد التجهيز</button>
+            <button class="filter-tab" data-status="shipped">تم الشحن 🚚</button>
+            <button class="filter-tab" data-status="out_for_delivery">خرج للتوصيل</button>
             <button class="filter-tab" data-status="delivered">تم التوصيل</button>
             <button class="filter-tab" data-status="cancelled">ملغية ❌</button>
           </div>
@@ -3652,11 +3681,10 @@ body.mr-cart-view #cartDrawer .drawer-foot{flex:0 0 auto}
 
 /* ============ CONFIG ============ */
 const STORE_WHATSAPP_NUMBER = "01027883297";
-const ADMIN_PASSWORD = "mrstore2026";
 const GOOGLE_CLIENT_ID = "443646227114-vbstcio2leo5l5ene86mtmd9cv6djdln.apps.googleusercontent.com";
-const ADMIN_ALLOWED_EMAILS = ["mrstore010011@gmail.com", "mohandalamary806@gmail.com"];
-const ADMIN_EMAIL_KEY = 'mrstore_admin_google_email';
-const ADMIN_SETTINGS_EMAIL = 'mohandalamary806@gmail.com';
+/* صلاحية الأدمن بقت بتتحقق من Firebase Auth (Token/Claims/سجل staff) — مفيش كلمة مرور في الكود. */
+const ADMIN_EMAIL_KEY = 'mrstore_admin_google_email'; /* مفتاح قديم: بيتمسح بس */
+try { localStorage.removeItem(ADMIN_EMAIL_KEY); sessionStorage.removeItem('mrstore_admin_auth'); } catch(e) {}
 const USER_AUTH_KEY = 'mrstore_user_data';
 const PRODUCTS_STORAGE_KEY = 'mrstore_products_data';
 const BANNER_STORAGE_KEY = 'mrstore_banner_data';
@@ -3679,6 +3707,8 @@ const firebaseConfig = {
 const useFirebase = firebaseConfig.apiKey !== "";
 if (useFirebase) {
   firebase.initializeApp(firebaseConfig);
+  MR.auth.init();
+  MR.watchConnection();
 }
 
 /* ============ DATA STORES ============ */
@@ -3698,6 +3728,42 @@ const DEFAULT_PRODUCTS = [
 const _lsGet = (k, def) => { try { const s = localStorage.getItem(k); return s ? JSON.parse(s) : def; } catch(e) { return def; } };
 const _lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
 
+/* ============ سجلات مستقلة (Records) ============
+   قبل كده كل القوائم (منتجات/طلبات/تقييمات/كوبونات) كانت بتتكتب كمصفوفة كاملة → أي أدمنين
+   بيعدّلوا مع بعض بيمسحوا شغل بعض. دلوقتي كل عنصر سجل مستقل: path/{key}.
+   السجلات القديمة (مفاتيحها 0,1,2…) بتتقرأ عادي، وبنحتفظ بالمفتاح الحقيقي في _key. */
+const RECORD_PATHS = ['products', 'orders', 'coupons', 'reviews', 'tickets'];
+const isRecordPath = p => RECORD_PATHS.includes(p);
+/* Firebase بيرجّع أي مصفوفة فيها فجوات (مثلاً بعد حذف عنصر) ككائن — بنرجعها مصفوفة عشان الكود ميكسرش */
+const toArr = v => Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []);
+function normalizeRecord(path, v) {
+  if (path === 'products') { ['sizes', 'colors', 'images'].forEach(k => { if (v[k] !== undefined) v[k] = toArr(v[k]); }); }
+  else if (path === 'orders') { if (v.items !== undefined) v.items = toArr(v.items); }
+  return v;
+}
+function snapToList(snap, path) {
+  const out = [];
+  snap.forEach(ch => {
+    const v = ch.val();
+    if (v && typeof v === 'object') { v._key = ch.key; out.push(path ? normalizeRecord(path, v) : v); }
+  });
+  return out;
+}
+function stripKey(rec) { const c = { ...rec }; delete c._key; return c; }
+function recKey(rec) { return rec._key != null ? String(rec._key) : String(rec.id != null ? rec.id : rec.code); }
+function sortRecords(path, list) {
+  if (path === 'products') {
+    const idx = new Map(list.map((p, i) => [p, i]));
+    return list.slice().sort((a, b) => ((a.sortOrder ?? idx.get(a)) - (b.sortOrder ?? idx.get(b))) || (idx.get(a) - idx.get(b)));
+  }
+  if (path === 'orders') return list.slice().sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+  return list;
+}
+function normalizeStoreValue(path, snap) {
+  if (isRecordPath(path)) return sortRecords(path, snapToList(snap, path));
+  return snap.val();
+}
+
 /* ---- one-time fetch (used only on startup for speed) ---- */
 async function fetchDataStore(path, storageKey, defaultData) {
   /* 1. serve cache instantly */
@@ -3709,39 +3775,53 @@ async function fetchDataStore(path, storageKey, defaultData) {
         new Promise(r => setTimeout(() => r(null), 3000))
       ]);
       if (snap && snap.exists()) {
-        const val = snap.val();
-        const data = (path === 'banner') ? val :
-                     (Array.isArray(val) ? val :
-                     (val && typeof val === 'object' ? Object.values(val) : val));
+        const data = normalizeStoreValue(path, snap);
         _lsSet(storageKey, data);
         return data;
       }
-    } catch(e) {}
+    } catch(e) { console.warn('fetch failed:', path, e && e.code); }
   }
   return cached !== null ? cached : defaultData;
 }
 
-/* ---- write to Firebase + localStorage ---- */
-/* localStorage يتحفظ فوراً — Firebase في الخلفية بدون انتظار */
+/* ---- كتابة عنصر واحد (single object) مع تأكيد حقيقي من Firebase ----
+   بترجع Promise الكتابة الفعلية وترمي الخطأ لو فشلت (مفيش خطأ بيتبلع). */
 function saveDataStore(path, storageKey, data) {
-  /* 1. حفظ فوري في localStorage */
   _lsSet(storageKey, data);
-  /* 2. Firebase في الخلفية — مش بنستنى الرد */
-  if (useFirebase) {
-    firebase.database().ref(path).set(data)
-      .catch(e => console.warn('Firebase write failed:', path, e));
+  if (!useFirebase) return Promise.resolve();
+  return MR.track(firebase.database().ref(path).set(data), path);
+}
+/* عمليات السجلات */
+function dbSetRecord(path, rec)            { return MR.track(firebase.database().ref(path + '/' + recKey(rec)).set(stripKey(rec)), path); }
+function dbUpdateRecord(path, rec, fields) { return MR.track(firebase.database().ref(path + '/' + recKey(rec)).update(fields), path); }
+function dbRemoveRecord(path, rec)         { return MR.track(firebase.database().ref(path + '/' + recKey(rec)).remove(), path); }
+function dbMultiUpdate(updates, label)     { return MR.track(firebase.database().ref().update(updates), label || 'multi'); }
+function _cache(path, key, list) { _lsSet(key, list); }
+
+/* wrapper للكتابات العادية (أدمن/تقييمات...): بيعرض نتيجة واضحة ومش بيعلّق الواجهة أوفلاين */
+async function mrWrite(promiseFactory, label) {
+  try {
+    await MR.withTimeout(promiseFactory(), 15000, label);
+    return { ok: true };
+  } catch (e) {
+    if (e && e.code === 'mr/timeout') {
+      showToast('مفيش اتصال حالياً — التعديل متخزن وهيتبعت أول ما النت يرجع', 'info');
+      return { ok: false, pending: true };
+    }
+    const denied = e && /PERMISSION_DENIED/i.test(String(e.code || e.message));
+    showToast(denied ? 'مش مسموح لحسابك بالعملية دي' : 'تعذر الحفظ — تأكد من الاتصال وحاول تاني', 'err');
+    console.warn('write failed:', label, e);
+    return { ok: false, error: e };
   }
-  /* نرجع resolved promise عشان أي await قديم يشتغل بدون مشاكل */
-  return Promise.resolve();
 }
 
-/* ============ REALTIME LISTENERS ============ */
-/*
+/* ============ REALTIME LISTENERS ============
   بدل ما نـ fetch في كل مرة، بنستخدم .on('value') —
   Firebase بيبعت أي تغيير تلقائي والصفحة بتتحدث فوراً.
   كل listener بنحفظه عشان نقدر نوقفه لو محتاجين.
 */
 const _listeners = {};
+const _queryListeners = {};
 
 function attachListener(path, storageKey, onUpdate) {
   if (!useFirebase) return;
@@ -3750,15 +3830,17 @@ function attachListener(path, storageKey, onUpdate) {
     firebase.database().ref(path).off('value', _listeners[path]);
   }
   const handler = snap => {
-    if (!snap.exists()) return;
-    const val = snap.val();
-    const data = (path === 'banner') ? val :
-                 (Array.isArray(val) ? val :
-                 (val && typeof val === 'object' ? Object.values(val) : val));
+    if (!snap.exists()) {
+      /* قائمة اتفضّت (آخر طلب اتمسح مثلاً) لازم تتحدث. المنتجات: بنسيب الافتراضي لو الداتابيز لسه فاضية */
+      if (isRecordPath(path) && path !== 'products') { _lsSet(storageKey, []); MR.sync.touch(); onUpdate([]); }
+      return;
+    }
+    const data = normalizeStoreValue(path, snap);
     _lsSet(storageKey, data);
+    MR.sync.touch();
     onUpdate(data);
   };
-  firebase.database().ref(path).on('value', handler);
+  firebase.database().ref(path).on('value', handler, err => console.warn('listener denied/failed:', path, err && err.code));
   _listeners[path] = handler;
 }
 
@@ -3767,6 +3849,88 @@ function detachAllListeners() {
     firebase.database().ref(path).off('value', _listeners[path]);
     delete _listeners[path];
   });
+  Object.keys(_queryListeners).forEach(k => { _queryListeners[k].q.off('value', _queryListeners[k].h); delete _queryListeners[k]; });
+}
+function detachListener(path) {
+  if (_listeners[path]) { firebase.database().ref(path).off('value', _listeners[path]); delete _listeners[path]; }
+}
+
+/* ============ المخزون (inventory/{productId}) ============
+   مصدر الحقيقة للكميات: inventory/{id} = { total, v: { "M|أسود": n } }
+   (بنقرأه ونحطه على المنتج للعرض. الخصم بيتم في createOrder بطريقة ذرية). */
+let INVENTORY = {};
+const vKey = (size, color) => `${size || ''}|${color || ''}`.replace(/[.$#\[\]\/]/g, '_');
+function applyInventory() {
+  PRODUCTS.forEach(p => {
+    const inv = INVENTORY[String(p.id)];
+    if (inv && typeof inv.total === 'number') {
+      if (p._legacyStock === undefined) p._legacyStock = p.stock;
+      p.stock = inv.total;
+      p.variantStock = inv.v || null;
+    }
+  });
+}
+function stockOf(p, size, color) {
+  if (!p) return 0;
+  const inv = INVENTORY[String(p.id)];
+  if (inv && inv.v && (size || color)) {
+    const k = vKey(size, color);
+    if (typeof inv.v[k] === 'number') return inv.v[k];
+  }
+  return p.stock !== undefined ? p.stock : 100;
+}
+function hasVariantStock(p) { const inv = INVENTORY[String(p.id)]; return !!(inv && inv.v && Object.keys(inv.v).length); }
+
+/* ============ الطلبات (حسب الدور) ============
+   الأدمن/الموظف: كل الطلبات.  العميل: طلباته بس (استعلام بـ uid، وبالإيميل للطلبات القديمة).
+   قواعد Firebase هي اللي بتفرض ده — الكود هنا بيطلب بس اللي مسموح له بيه. */
+let _ordersByUid = {}, _ordersByEmail = {};
+function _mergeCustomerOrders() {
+  const m = {};
+  Object.values(_ordersByEmail).concat(Object.values(_ordersByUid)).forEach(o => { m[o._key] = o; });
+  ORDERS = sortRecords('orders', Object.values(m));
+  _lsSet(ORDERS_STORAGE_KEY, ORDERS);
+  _afterOrdersChanged();
+}
+function _afterOrdersChanged() {
+  if (isAdminAuthed()) { renderAdminOrders(); updateAdminStats(); }
+  if (typeof window._renderMyOrders === 'function') window._renderMyOrders();
+  updateOrdersBadge();
+}
+function refreshOrdersListener() {
+  if (!useFirebase) return;
+  detachListener('orders');
+  ['uid', 'email'].forEach(k => { if (_queryListeners['orders:' + k]) { _queryListeners['orders:' + k].q.off('value', _queryListeners['orders:' + k].h); delete _queryListeners['orders:' + k]; } });
+  if (MR.can('orders') || MR.can('orders.read')) {
+    attachListener('orders', ORDERS_STORAGE_KEY, data => { ORDERS = data; _afterOrdersChanged(); });
+    return;
+  }
+  const u = getUserData();
+  if (MR.auth.uid) {
+    const q1 = firebase.database().ref('orders').orderByChild('uid').equalTo(MR.auth.uid);
+    const h1 = snap => { _ordersByUid = {}; snapToList(snap, 'orders').forEach(o => { _ordersByUid[o._key] = o; }); _mergeCustomerOrders(); };
+    q1.on('value', h1, e => console.warn('my orders (uid) denied', e && e.code));
+    _queryListeners['orders:uid'] = { q: q1, h: h1 };
+    /* طلبات قديمة اتعملت قبل ربط الـ uid: بالإيميل (للإيميل الموثق فقط) */
+    if (u && u.email) {
+      const q2 = firebase.database().ref('orders').orderByChild('customerAuthId').equalTo(u.email);
+      const h2 = snap => { _ordersByEmail = {}; snapToList(snap, 'orders').forEach(o => { _ordersByEmail[o._key] = o; }); _mergeCustomerOrders(); };
+      q2.on('value', h2, e => console.warn('my orders (email) denied', e && e.code));
+      _queryListeners['orders:email'] = { q: q2, h: h2 };
+    }
+  } else if (!MR.config.requireFirebaseAuth) {
+    /* وضع الانتقال فقط (قبل نشر القواعد): نفس السلوك القديم */
+    attachListener('orders', ORDERS_STORAGE_KEY, data => { ORDERS = data; _afterOrdersChanged(); });
+  }
+}
+function refreshStaffListeners() {
+  if (!useFirebase) return;
+  if (MR.can('support')) {
+    if (!_listeners['tickets']) attachListener('tickets', 'mrstore_tickets', data => { if (window.MRAdmin) MRAdmin.setTickets(data); });
+  } else { detachListener('tickets'); }
+  if (MR.can('coupons') || (!MR.auth.uid && !MR.config.requireFirebaseAuth)) {
+    attachListener('coupons', COUPONS_STORAGE_KEY, data => { COUPONS = data; if (isAdminAuthed()) renderAdminCoupons(); });
+  } else { detachListener('coupons'); }
 }
 
 /* listener على بروفايل اليوزر — بيزامن المفضلة في الوقت الحقيقي */
@@ -3775,12 +3939,13 @@ function attachUserProfileListener() {
   const user = getUserData();
   if (!user || !user.email) return;
 
-  const profilePath = 'userProfiles/' + emailToKey(user.email);
+  const profilePath = 'userProfiles/' + userNodeKey(user.email);
 
-  /* وقف الـ listener القديم */
-  if (_listeners[profilePath]) {
-    firebase.database().ref(profilePath).off('value', _listeners[profilePath]);
-  }
+  /* وقف أي listener قديم لبروفايل (المسار ممكن يتغير من الإيميل للـ uid) */
+  Object.keys(_listeners).filter(p => p.startsWith('userProfiles/')).forEach(p => {
+    firebase.database().ref(p).off('value', _listeners[p]);
+    delete _listeners[p];
+  });
 
   const handler = snap => {
     if (!snap.exists()) return;
@@ -3818,33 +3983,37 @@ function startRealtimeSync() {
 
   attachListener('products', PRODUCTS_STORAGE_KEY, data => {
     PRODUCTS = data;
+    applyInventory();
     renderProducts();
     renderCart(); /* تحديث الأسعار في الكارت */
+    if (window.MRC) { MRC.refreshFilterOptions(); MRC.renderHomeRows(); MRC.checkWatch(); }
   });
+
+  /* المخزون: عدّاد لحظي */
+  firebase.database().ref('inventory').on('value', snap => {
+    INVENTORY = snap.exists() ? snap.val() : {};
+    applyInventory();
+    renderProducts();
+    renderCart();
+    if (window._pdProductId) { try { refreshProductDetailStock(); } catch(e) {} }
+  }, err => console.warn('inventory listener', err && err.code));
 
   attachListener('banner', BANNER_STORAGE_KEY, data => {
     BANNER_DATA = data;
     updateBannerUI();
   });
 
-  attachListener('coupons', COUPONS_STORAGE_KEY, data => {
-    COUPONS = data;
-    if (isAdminAuthed()) renderAdminCoupons();
-  });
+  refreshStaffListeners();
+
+  /* إعدادات الشحن (قراءة عامة) */
+  firebase.database().ref('settings/shipping').on('value', snap => { MR.shipping = snap.exists() ? snap.val() : null; if (typeof renderCheckoutSummary === 'function') renderCheckoutSummary(); }, () => {});
 
   attachListener('reviews', REVIEWS_STORAGE_KEY, data => {
     REVIEWS = data;
     if (isAdminAuthed()) renderAdminReviews();
   });
 
-  attachListener('orders', ORDERS_STORAGE_KEY, data => {
-    ORDERS = data;
-    if (isAdminAuthed()) { renderAdminOrders(); updateAdminStats(); }
-    /* تحديث modal الطلبات لو مفتوح */
-    if (typeof window._renderMyOrders === 'function') window._renderMyOrders();
-    /* تحديث الـ badge */
-    updateOrdersBadge();
-  });
+  refreshOrdersListener();
 
   attachListener('flashSale', 'mrstore_flash_sale', data => {
     if (data && data.active && data.endsAt > Date.now()) {
@@ -3872,7 +4041,7 @@ function startRealtimeSync() {
         /* تحديث الـ DOM مباشرة بدون re-render كامل */
         PRODUCTS.forEach(p => {
           if (likesMap[p.id] !== undefined) {
-            const btns = document.querySelectorAll(`button[data-action="like"][data-id="${p.id}"] span`);
+            const btns = document.querySelectorAll(`button[data-action="like"][data-id="${MR.num(p.id)}"] span`);
             btns.forEach(span => { span.textContent = likesMap[p.id]; });
           }
         });
@@ -3893,11 +4062,12 @@ function startRealtimeSync() {
 /* ============ STATE ============ */
 const state = { cart: [], filter: "all", search: "", appliedCoupon: null, adminOrderFilter: "all", adminOrderSearch: "" };
 function money(amount) {
+    const en = window.MR && MR.lang && MR.lang() === 'en';
     if (amount === undefined || amount === null) {
-        return "0 ج.م";
+        return en ? 'EGP 0' : "0 ج.م";
     }
     const validAmount = Number(amount) || 0;
-    return validAmount.toLocaleString() + ' ج.م';
+    return en ? 'EGP ' + validAmount.toLocaleString('en-US') : validAmount.toLocaleString() + ' ج.م';
 }
 
 /* ============ USER & ADMIN AUTH HELPERS ============ */
@@ -3927,7 +4097,7 @@ function _renderHeaderAvatar(user) {
   if (!el || !user) return;
   el.innerHTML = avatarHTML(user, 30);
 }
-function isAdminAuthed(){ return sessionStorage.getItem('mrstore_admin_auth') === '1' || !!getAdminGoogleEmail(); }
+function isAdminAuthed(){ return MR.isAdmin(); }
 function openUserAuthModal() {
   document.getElementById('userAuthModal').classList.add('open'); document.getElementById('userAuthOverlay').classList.add('open');
   if (typeof google !== 'undefined' && google.accounts && google.accounts.id) google.accounts.id.prompt();
@@ -3940,7 +4110,7 @@ function handleUserLogout() {
   renderCart();
 
   setUserData(null);
-  localStorage.removeItem(ADMIN_EMAIL_KEY); sessionStorage.removeItem('mrstore_admin_auth');
+  MR.auth.signOut();
   // إعادة تهيئة Google sign-in بأمان
   if (typeof google !== 'undefined' && google.accounts && google.accounts.id) {
     google.accounts.id.disableAutoSelect();
@@ -4051,18 +4221,23 @@ function avatarHTML(user, size = 40) {
 
   const frameClass = isOwner ? 'av-frame-owner' : isGold ? 'av-frame-gold' : 'av-frame-default';
   const inner = pic
-    ? `<img src="${pic}" alt="${name}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`
-    : `<span class="av-initial">${initial}</span>`;
+    ? `<img src="${MR.esc(MR.safeUrl(pic))}" alt="${MR.esc(name)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`
+    : `<span class="av-initial">${MR.esc(initial)}</span>`;
   const badge = isOwner ? `<span class="av-owner-badge" title="Owner">★</span>` : '';
 
-  return `<span class="av-wrap ${frameClass}" style="width:${size}px;height:${size}px;" title="${name}">${inner}${badge}</span>`;
+  return `<span class="av-wrap ${frameClass}" style="width:${MR.num(size, 40)}px;height:${MR.num(size, 40)}px;" title="${MR.esc(name)}">${inner}${badge}</span>`;
 }
 
 /* حفظ الصورة في Firebase + localStorage */
 async function saveProfilePicture(base64) {
   const user = getUserData();
   if (!user || !user.email) return;
-  const key = emailToKey(user.email);
+  const key = userNodeKey(user.email);
+  /* لو Storage متاح: نرفع الصورة ونخزّن الرابط بس (بدل Base64 في قاعدة البيانات) */
+  if (MR.images.enabled() && /^data:image\//.test(base64)) {
+    try { base64 = await MR.images.uploadDataUrl(base64, 'avatars/' + MR.auth.uid + '/avatar_' + Date.now().toString(36) + '.jpg', 256, 0.8); }
+    catch (e) { console.warn('avatar upload failed, keeping inline', e && e.code); }
+  }
   /* حفظ في localStorage */
   localStorage.setItem('mrstore_pic_' + key, base64);
   /* حفظ في Firebase */
@@ -4079,14 +4254,14 @@ async function saveProfilePicture(base64) {
 /* جلب الصورة المحفوظة */
 function getUserPicture(email) {
   if (!email) return '';
-  const key = emailToKey(email);
+  const key = userNodeKey(email);
   return localStorage.getItem('mrstore_pic_' + key) || '';
 }
 
 /* تحميل الصورة عند login من Firebase */
 async function loadUserPictureFromFirebase(email) {
   if (!useFirebase || !email) return;
-  const key = emailToKey(email);
+  const key = userNodeKey(email);
   try {
     const snap = await firebase.database().ref('userProfiles/' + key + '/picture').once('value');
     if (snap.exists() && snap.val()) {
@@ -4135,25 +4310,24 @@ let ORDERS = [];
 const ORDERS_STORAGE_KEY = 'mrstore_orders_data';
 
 async function loadOrders() {
-  ORDERS = await fetchDataStore('orders', ORDERS_STORAGE_KEY, []);
-  return ORDERS;
-}
-
-// 2. دالة حفظ الطلب وربطه بحساب الجيميل
-async function addOrder(orderData) {
-  const user = getUserData();
-  
-  // استخدام الإيميل كمعرف فريد لضمان عدم ظهور الطلبات في حساب آخر
-  if (user && user.email) {
-    orderData.customerAuthId = user.email; 
-  } else if (user && user.name) {
-    orderData.customerAuthId = user.name; // كحل بديل
-  } else {
-    orderData.customerAuthId = 'guest_' + Date.now();
+  if (MR.can('orders') || MR.can('orders.read') || (!MR.auth.uid && !MR.config.requireFirebaseAuth)) {
+    ORDERS = await fetchDataStore('orders', ORDERS_STORAGE_KEY, []);
+    return ORDERS;
   }
-
-  ORDERS.unshift(orderData);
-  await saveDataStore('orders', ORDERS_STORAGE_KEY, ORDERS);
+  /* عميل: طلباته بس */
+  const u = getUserData(); const map = {};
+  try {
+    if (MR.auth.uid) {
+      const s1 = await firebase.database().ref('orders').orderByChild('uid').equalTo(MR.auth.uid).once('value');
+      snapToList(s1, 'orders').forEach(o => { map[o._key] = o; });
+    }
+    if (u && u.email && MR.auth.uid) {
+      const s2 = await firebase.database().ref('orders').orderByChild('customerAuthId').equalTo(u.email).once('value');
+      snapToList(s2, 'orders').forEach(o => { map[o._key] = o; });
+    }
+    ORDERS = sortRecords('orders', Object.values(map));
+  } catch (e) { console.warn('loadOrders (customer) failed', e && e.code); }
+  return ORDERS;
 }
 
 // 3. فتح نافذة "الطلبات" وعرض طلبات الجيميل المسجل فقط مع تحديث لحظي
@@ -4210,48 +4384,11 @@ async function openMyOrdersModal(fromNavigation = false) {
           list.innerHTML = `<div style="text-align:center; padding:40px 10px; color:var(--ink-soft); font-weight:500;">لسه معملتش أي طلبات حتى الآن.</div>`;
           return;
         }
-        list.innerHTML = myOrders2.map(o => {
-          const statusStyle = o.status === 'pending'   ? 'background:#F3E6DA; color:var(--stamp);'
-                            : o.status === 'in_transit' ? 'background:#E8F0FB; color:#5366DF;'
-                            : o.status === 'cancelled'  ? 'background:#F5E6F5; color:#7B1FA2;'
-                            :                             'background:#DCEEE3; color:var(--ok);';
-          const statusText = o.status === 'pending'   ? 'قيد الانتظار ⏳'
-                           : o.status === 'in_transit' ? 'في الطريق 🚚'
-                           : o.status === 'cancelled'  ? 'تم الإلغاء ❌'
-                           :                             'تم التوصيل ✅';
-          const canDelete = o.status === 'pending';
-          return `
-          <div style="background:var(--paper); padding:16px; border-radius:var(--radius-s); margin-bottom:14px; border:2px solid var(--line); box-shadow:var(--shadow-s);">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px dashed var(--line); padding-bottom:10px;">
-              <strong style="color:var(--denim); font-family:var(--ff-mono);">طلب #${o.id || ''}</strong>
-              <span style="font-size:0.75rem; font-weight:700; padding:4px 10px; border-radius:999px; ${statusStyle}">${statusText}</span>
-            </div>
-            <div style="font-size:0.88rem; color:var(--ink-soft); line-height:1.8;">
-              <div style="display:flex; justify-content:space-between;"><span>التاريخ:</span> <span style="font-family:var(--ff-mono);">${o.date || 'اليوم'}</span></div>
-              <div style="display:flex; justify-content:space-between; margin-top:4px;"><span>الإجمالي:</span> <strong style="color:var(--brass); font-family:var(--ff-mono); font-size:1rem;">${o.total} ج.م</strong></div>
-            </div>
-            ${o.status !== 'cancelled' ? `
-            <div class="order-timeline">
-              <div class="timeline-step">
-                <div class="timeline-dot ${['pending','in_transit','delivered'].includes(o.status) ? 'done' : ''}">✓</div>
-                <div class="timeline-label ${o.status === 'pending' ? 'active' : 'done'}">تم استلام الطلب</div>
-              </div>
-              <div class="timeline-step">
-                <div class="timeline-dot ${o.status === 'in_transit' ? 'active' : o.status === 'delivered' ? 'done' : ''}">🚚</div>
-                <div class="timeline-label ${o.status === 'in_transit' ? 'active' : o.status === 'delivered' ? 'done' : ''}">في الطريق إليك</div>
-              </div>
-              <div class="timeline-step">
-                <div class="timeline-dot ${o.status === 'delivered' ? 'done' : ''}">🏠</div>
-                <div class="timeline-label ${o.status === 'delivered' ? 'done' : ''}">تم التوصيل</div>
-              </div>
-            </div>` : ''}
-            ${canDelete ? `<button onclick="customerCancelOrder(${o.id})" style="margin-top:12px; width:100%; padding:8px; border:1.5px dashed var(--stamp); border-radius:var(--radius-s); color:var(--stamp); font-weight:700; font-size:.82rem; background:transparent; cursor:pointer;">إلغاء الطلب ✕</button>` : ''}
-          </div>`;
-        }).join('');
+        list.innerHTML = myOrders2.map(customerOrderCardHTML).join('');
       };
       renderMyOrders();
-      window._renderMyOrders = renderMyOrders;
     }
+    window._renderMyOrders = (() => { const l = list; return () => { const u2 = getUserData(); if (!u2) return; const mine = ORDERS.filter(o => (u2.email && o.customerAuthId === u2.email) || (!u2.email && u2.name && o.customerAuthId === u2.name)); l.innerHTML = mine.length ? mine.map(customerOrderCardHTML).join('') : '<div style="text-align:center; padding:40px 10px; color:var(--ink-soft); font-weight:500;">لسه معملتش أي طلبات حتى الآن.</div>'; }; })();
   }
   modal.classList.add('open');
   overlay.classList.add('open');
@@ -4294,7 +4431,7 @@ function _renderFramePicker(user) {
   const currentFrame = user.frame || 'none';
   picker.innerHTML = AVAILABLE_FRAMES.map(f => `
     <div class="frame-option ${f.id === currentFrame ? 'selected' : ''}"
-         onclick="selectFrame('${f.id}')">
+         onclick="selectFrame(${MR.jsArg(f.id)})">
       ${avatarHTML({...user, frame: f.id}, 44)}
       <span class="frame-option-label">${f.label}</span>
     </div>`).join('');
@@ -4307,9 +4444,9 @@ async function selectFrame(frameId) {
   setUserData(updated);
   /* حفظ في Firebase */
   if (useFirebase) {
-    firebase.database().ref('userProfiles/' + emailToKey(user.email)).update({ frame: frameId })
+    firebase.database().ref('userProfiles/' + userNodeKey(user.email)).update({ frame: frameId })
       .catch(e => console.warn('frame save failed:', e));
-    firebase.database().ref('users/' + emailToKey(user.email)).update({ frame: frameId })
+    firebase.database().ref('users/' + userNodeKey(user.email)).update({ frame: frameId })
       .catch(e => {});
   }
   _renderSettingsAvatar(updated);
@@ -4361,7 +4498,7 @@ function openSettingsModal(fromNavigation = false) {
   _renderFramePicker(user);
 
   // إظهار لوحة التحكم داخل الإعدادات لحساب الإدارة المحدد فقط.
-  const adminSettingsVisible = String(user.email || '').trim().toLowerCase() === ADMIN_SETTINGS_EMAIL;
+  const adminSettingsVisible = MR.isAdmin();
   const adminSettingsSection = document.getElementById('mrAdminSettingsSection');
   const adminSettingsDivider = document.getElementById('mrAdminSettingsDivider');
   if (adminSettingsSection) adminSettingsSection.style.display = adminSettingsVisible ? '' : 'none';
@@ -4390,9 +4527,8 @@ function closeSettingsModal(skipNavigation = false) {
 
 function openAdminFromSettings() {
   const user = getUserData();
-  const currentEmail = String(user && user.email || '').trim().toLowerCase();
-  if (currentEmail !== ADMIN_SETTINGS_EMAIL || !ADMIN_ALLOWED_EMAILS.includes(currentEmail)) {
-    showToast('هذا القسم مخصص لحساب الإدارة المحدد فقط');
+  if (!MR.isAdmin()) {
+    showToast('هذا القسم مخصص لحسابات الإدارة فقط');
     return;
   }
   closeSettingsModal();
@@ -4438,21 +4574,14 @@ async function saveSettingsName() {
   saveBtn.disabled = true;
   saveBtn.textContent = 'جاري الحفظ...';
 
-  const normalizedNew = newName.toLowerCase();
-  const normalizedOld = (user.name || '').toLowerCase();
-
-  const takenNames = await loadTakenNames();
-  if (normalizedNew !== normalizedOld && takenNames[normalizedNew] && takenNames[normalizedNew] !== user.email) {
+  /* حجز الاسم الجديد وتحرير القديم بعملية ذرية (مفيش اتنين ياخدوا نفس الاسم) */
+  const claimed = await claimUsername(user.name, newName, user.email);
+  if (!claimed) {
     document.getElementById('settingsNameNote').textContent = 'الاسم ده محجوز، جرّب اسم تاني.';
     saveBtn.disabled = false;
     saveBtn.textContent = 'حفظ';
     return;
   }
-
-  /* تحرير القديم وحجز الجديد */
-  if (normalizedOld && takenNames[normalizedOld] === user.email) delete takenNames[normalizedOld];
-  takenNames[normalizedNew] = user.email;
-  await saveTakenNames(takenNames);
 
   const nameLastChanged = new Date().toISOString();
   await saveUserProfile(user.email, { name: newName, nameLastChanged });
@@ -4478,16 +4607,15 @@ function settingsLogout() {
 }
 
 // 5. إلغاء الطلب من طرف العميل (pending فقط)
-async function customerCancelOrder(orderId) {
-  const order = ORDERS.find(o => o.id === orderId);
+async function customerCancelOrder(orderKey) {
+  const order = ORDERS.find(o => o._key === orderKey);
   if (!order || order.status !== 'pending') { showToast('مش ممكن تلغي الطلب ده دلوقتي'); return; }
   if (!await showConfirm('إلغاء الطلب', 'متأكد إنك عايز تلغي الطلب ده؟')) return;
   /* نغير الـ status لـ cancelled بدل الحذف عشان الأدمن يشوف */
-  ORDERS = ORDERS.map(o => o.id === orderId
-    ? { ...o, status: 'cancelled', cancelledAt: new Date().toLocaleString('ar-EG') }
-    : o
-  );
-  await saveDataStore('orders', ORDERS_STORAGE_KEY, ORDERS);
+  const fields = { status: 'cancelled', cancelledAt: new Date().toLocaleString('ar-EG'), cancelledBy: 'customer', cancelledTs: Date.now() };
+  const r = await mrWrite(() => dbUpdateRecord('orders', order, fields), 'cancelOrder');
+  if (!r.ok) return;
+  ORDERS = ORDERS.map(o => o._key === orderKey ? { ...o, ...fields } : o);
   showToast('تم إلغاء الطلب ✓');
   if (typeof window._renderMyOrders === 'function') window._renderMyOrders();
 }
@@ -4531,10 +4659,10 @@ document.getElementById('editBannerForm').addEventListener('submit', async (e) =
     btnText: document.getElementById('banBtnText').value.trim(),
     fineprint: document.getElementById('banFineprint').value.trim(),
   };
-  await saveDataStore('banner', BANNER_STORAGE_KEY, BANNER_DATA);
+  const r = await mrWrite(() => saveDataStore('banner', BANNER_STORAGE_KEY, BANNER_DATA), 'banner');
   updateBannerUI();
   closeEditBannerModal();
-  showToast('تم تحديث البانر بنجاح ✓');
+  if (r.ok) showToast('تم تحديث البانر بنجاح ✓');
 });
 
 /* ============ ADD & EDIT PRODUCTS ============ */
@@ -4591,14 +4719,30 @@ document.getElementById('addProductForm').addEventListener('submit', async e => 
 
   if (!img) { showToast('يرجى اختيار صورة للمنتج'); return; }
 
+  const newId = Date.now();
+  showToast('جاري رفع الصور…', 'info');
+  const up = await MR.images.prepareProduct(newId, { img, images: extraImages });
+  if (up.failed && MR.images.enabled()) showToast('تعذر رفع الصور على Storage — اتحفظت داخل قاعدة البيانات', 'info');
+  const minSort = PRODUCTS.reduce((m, p, i) => Math.min(m, p.sortOrder ?? i), 0);
   const newProduct = {
-    id: Date.now(), name, price, old, stock, badge, active: true,
-    img, sizes, colors, likes: 0,
-    images: extraImages,
-    description, material, origin, care
+    id: newId, name, price, old, stock, badge, active: true,
+    img: up.img, ...(up.thumb ? { thumb: up.thumb } : {}), sizes, colors, likes: 0,
+    images: up.images,
+    description, material, origin, care,
+    sortOrder: minSort - 1
   };
+  newProduct._key = String(newProduct.id);
+  const invLogKey = firebase.database().ref('inventoryLog').push().key;
+  MR.activity('product.add', name, { price, stock });
+  const res = await mrWrite(() => dbMultiUpdate({
+    ['products/' + newProduct._key]: stripKey(newProduct),
+    ['inventory/' + newProduct._key]: { total: stock },
+    ['inventoryLog/' + invLogKey]: { ts: Date.now(), pid: newProduct._key, delta: stock, after: stock, reason: 'initial', by: MR.auth.email || null }
+  }, 'addProduct'), 'addProduct');
+  if (!res.ok && !res.pending) return;
   PRODUCTS.unshift(newProduct);
-  await saveDataStore('products', PRODUCTS_STORAGE_KEY, PRODUCTS);
+  INVENTORY[newProduct._key] = { total: stock };
+  _lsSet(PRODUCTS_STORAGE_KEY, PRODUCTS);
   renderProducts(); closeAddProductModal();
   document.getElementById('addProductForm').reset();
   uploadedImageBase64 = "";
@@ -4699,54 +4843,69 @@ document.getElementById('editProductForm').addEventListener('submit', async e =>
   const origin = document.getElementById('editProdOrigin').value.trim();
   const care = document.getElementById('editProdCare').value.trim();
 
-  PRODUCTS = PRODUCTS.map(p => {
-    if(p.id === id) {
-      return {
-        ...p, name, price, old, stock, badge, sizes, colors,
-        img: editUploadedImageBase64,
-        images: editUploadedExtraImages !== null ? editUploadedExtraImages : (p.images || []),
-        description, material, origin, care
-      };
-    }
-    return p;
-  });
-
-  await saveDataStore('products', PRODUCTS_STORAGE_KEY, PRODUCTS);
+  const cur = PRODUCTS.find(p => p.id === id);
+  if (!cur) { showToast('المنتج مش موجود', 'err'); return; }
+  const upE = await MR.images.prepareProduct(id, { img: editUploadedImageBase64, thumb: cur.thumb || null, images: editUploadedExtraImages !== null ? editUploadedExtraImages : (cur.images || []) });
+  if (upE.failed && MR.images.enabled()) showToast('تعذر رفع الصور على Storage — اتحفظت داخل قاعدة البيانات', 'info');
+  const fields = {
+    name, price, old, stock, badge, sizes, colors,
+    img: upE.img, thumb: upE.thumb || null,
+    images: upE.images,
+    description, material, origin, care,
+    updatedAt: Date.now(), updatedBy: MR.auth.email || null
+  };
+  const pk = recKey(cur);
+  const updates = {};
+  Object.keys(fields).forEach(k => { updates['products/' + pk + '/' + k] = fields[k] === undefined ? null : fields[k]; });
+  const before = (INVENTORY[pk] && typeof INVENTORY[pk].total === 'number') ? INVENTORY[pk].total : (cur.stock ?? 0);
+  if (Number(cur.price) !== Number(price) || Number(before) !== Number(stock) || cur.name !== name) MR.activity('product.edit', name, { price: [cur.price, price], stock: [before, stock] });
+  if (Number(before) !== Number(stock) || !INVENTORY[pk]) {
+    updates['inventory/' + pk + '/total'] = stock;
+    const lk = firebase.database().ref('inventoryLog').push().key;
+    updates['inventoryLog/' + lk] = { ts: Date.now(), pid: pk, delta: stock - Number(before), after: stock, reason: 'admin-edit', by: MR.auth.email || null };
+  }
+  const res = await mrWrite(() => dbMultiUpdate(updates, 'editProduct'), 'editProduct');
+  if (!res.ok && !res.pending) return;
+  PRODUCTS = PRODUCTS.map(p => p.id === id ? { ...p, ...fields } : p);
+  if (!INVENTORY[pk]) INVENTORY[pk] = { total: stock }; else INVENTORY[pk].total = stock;
+  applyInventory();
+  _lsSet(PRODUCTS_STORAGE_KEY, PRODUCTS);
   renderProducts(); closeEditProductModal();
   showToast('تم تعديل المنتج بنجاح ✓');
 });
 
 // Reordering & Active Status
-async function moveProductUp(id) {
-  const index = PRODUCTS.findIndex(p => p.id === id);
-  if (index > 0) {
-    const temp = PRODUCTS[index - 1];
-    PRODUCTS[index - 1] = PRODUCTS[index];
-    PRODUCTS[index] = temp;
-    await saveDataStore('products', PRODUCTS_STORAGE_KEY, PRODUCTS);
-    renderProducts();
-  }
+async function _moveProduct(id, dir) {
+  const list = PRODUCTS.slice();
+  const i = list.findIndex(p => p.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  const updates = {};
+  list.forEach((p, idx) => { if (p.sortOrder !== idx) updates['products/' + recKey(p) + '/sortOrder'] = idx; });
+  list.forEach((p, idx) => { p.sortOrder = idx; });
+  PRODUCTS = list; renderProducts();
+  await mrWrite(() => dbMultiUpdate(updates, 'reorder'), 'reorder');
 }
-async function moveProductDown(id) {
-  const index = PRODUCTS.findIndex(p => p.id === id);
-  if (index > -1 && index < PRODUCTS.length - 1) {
-    const temp = PRODUCTS[index + 1];
-    PRODUCTS[index + 1] = PRODUCTS[index];
-    PRODUCTS[index] = temp;
-    await saveDataStore('products', PRODUCTS_STORAGE_KEY, PRODUCTS);
-    renderProducts();
-  }
-}
+async function moveProductUp(id)   { return _moveProduct(id, -1); }
+async function moveProductDown(id) { return _moveProduct(id, +1); }
 
 async function toggleProductActive(id) {
-  PRODUCTS = PRODUCTS.map(p => { if (p.id === id) { return { ...p, active: p.active === false ? true : false }; } return p; });
-  await saveDataStore('products', PRODUCTS_STORAGE_KEY, PRODUCTS);
+  const p = PRODUCTS.find(x => x.id === id); if (!p) return;
+  const active = p.active === false ? true : false;
+  const r = await mrWrite(() => dbUpdateRecord('products', p, { active }), 'toggleActive');
+  if (!r.ok && !r.pending) return;
+  PRODUCTS = PRODUCTS.map(x => x.id === id ? { ...x, active } : x);
   renderProducts(); showToast('تم تغيير حالة المنتج ✓');
 }
 async function deleteProduct(id) {
   if (!await showConfirm('حذف المنتج', 'متأكد إنك عايز تحذف المنتج ده نهائياً؟ الإجراء ده مش قابل للرجوع.')) return;
-  PRODUCTS = PRODUCTS.filter(p => p.id !== id);
-  await saveDataStore('products', PRODUCTS_STORAGE_KEY, PRODUCTS);
+  const p = PRODUCTS.find(x => x.id === id); if (!p) return;
+  const pk = recKey(p);
+  const r = await mrWrite(() => dbMultiUpdate({ ['products/' + pk]: null, ['inventory/' + pk]: null }, 'deleteProduct'), 'deleteProduct');
+  if (!r.ok && !r.pending) return;
+  MR.activity('product.delete', p.name, {});
+  PRODUCTS = PRODUCTS.filter(x => x.id !== id);
+  _lsSet(PRODUCTS_STORAGE_KEY, PRODUCTS);
   sanitizeCart();
   renderCart();
   renderProducts(); showToast('تم حذف المنتج ✓');
@@ -4768,47 +4927,47 @@ function viewProductReviews(prodId) {
     list.innerHTML = prodRevs.map(r => {
       const isMyRev  = currentUser && currentUser.email && r.userEmail === currentUser.email;
       const adminBtn = isAdmin && !isMyRev
-        ? `<button class="sr-action-btn sr-action-del" style="font-size:.7rem;padding:3px 8px;" onclick="deleteReviewFromModal(${r.id}, ${prodId})">
+        ? `<button class="sr-action-btn sr-action-del" style="font-size:.7rem;padding:3px 8px;" onclick="deleteReviewFromModal(${MR.num(r.id)}, ${MR.num(prodId)})">
              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:11px;height:11px;"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
              حذف</button>` : '';
       const editedNote = r.editedAt ? `<span style="font-size:.62rem;color:var(--ink-soft);font-family:var(--ff-mono);opacity:.7;">• تم التعديل</span>` : '';
       const userActions = isMyRev ? `
         <div class="rev-user-actions">
-          <button class="sr-action-btn sr-action-edit" onclick="openRevEdit(${r.id}, ${prodId})">
+          <button class="sr-action-btn sr-action-edit" onclick="openRevEdit(${MR.num(r.id)}, ${MR.num(prodId)})">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:11px;height:11px;"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             تعديل
           </button>
-          <button class="sr-action-btn sr-action-del" onclick="deleteMyReview(${r.id}, ${prodId})">
+          <button class="sr-action-btn sr-action-del" onclick="deleteMyReview(${MR.num(r.id)}, ${MR.num(prodId)})">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:11px;height:11px;"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
             حذف تقييمي
           </button>
         </div>
-        <div class="rev-edit-form" id="revEditForm-${r.id}">
-          <div class="rev-edit-picker" id="revEditPicker-${r.id}">
+        <div class="rev-edit-form" id="revEditForm-${MR.num(r.id)}">
+          <div class="rev-edit-picker" id="revEditPicker-${MR.num(r.id)}">
             <span class="sr-pick-star" data-val="1">★</span>
             <span class="sr-pick-star" data-val="2">★</span>
             <span class="sr-pick-star" data-val="3">★</span>
             <span class="sr-pick-star" data-val="4">★</span>
             <span class="sr-pick-star" data-val="5">★</span>
           </div>
-          <textarea class="rev-edit-textarea" id="revEditText-${r.id}" maxlength="300" placeholder="عدّل تقييمك...">${r.text}</textarea>
+          <textarea class="rev-edit-textarea" id="revEditText-${MR.num(r.id)}" maxlength="300" placeholder="عدّل تقييمك...">${MR.esc(r.text)}</textarea>
           <div class="rev-edit-actions">
-            <button class="btn btn-primary btn-sm" onclick="saveRevEdit(${r.id}, ${prodId})">حفظ</button>
-            <button class="btn btn-outline btn-sm" onclick="closeRevEdit(${r.id})">إلغاء</button>
+            <button class="btn btn-primary btn-sm" onclick="saveRevEdit(${MR.num(r.id)}, ${MR.num(prodId)})">حفظ</button>
+            <button class="btn btn-outline btn-sm" onclick="closeRevEdit(${MR.num(r.id)})">إلغاء</button>
           </div>
         </div>` : '';
 
       return `
-      <div style="border-bottom:1px dashed var(--line); padding:12px 0;" id="revCard-${r.id}">
+      <div style="border-bottom:1px dashed var(--line); padding:12px 0;" id="revCard-${MR.num(r.id)}">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:5px; gap:8px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <strong style="font-size:.9rem;">${r.userName}</strong>
+            <strong style="font-size:.9rem;">${MR.esc(r.userName)}</strong>
             ${editedNote}
             ${adminBtn}
           </div>
           <span style="color:#F5A623; white-space:nowrap;">${'★'.repeat(r.rating)}${'☆'.repeat(5-r.rating)}</span>
         </div>
-        <p style="color:var(--ink-soft); font-size:.87rem; line-height:1.6;" id="revText-${r.id}">${r.text}</p>
+        <p style="color:var(--ink-soft); font-size:.87rem; line-height:1.6;" id="revText-${MR.num(r.id)}">${MR.esc(r.text)}</p>
         ${userActions}
       </div>`;
     }).join('');
@@ -4866,13 +5025,13 @@ async function saveRevEdit(reviewId, prodId) {
   if (!newRating) { showToast('اختر تقييماً ✕'); return; }
   const saveBtn = form.querySelector('.btn-primary');
   if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'جاري الحفظ...'; }
-  REVIEWS = REVIEWS.map(r => r.id === reviewId
-    ? { ...r, text: newText, rating: newRating, editedAt: new Date().toISOString(),
-        userPic: user.picture || '', userFrame: user.frame || getFrameType(user.email || '') }
-    : r
-  );
-  await saveDataStore('reviews', REVIEWS_STORAGE_KEY, REVIEWS);
+  const rec = REVIEWS.find(r => r.id === reviewId);
+  const revFields = { text: newText, rating: newRating, editedAt: new Date().toISOString(),
+        userPic: user.picture || '', userFrame: user.frame || getFrameType(user.email || '') };
+  const wr = rec ? await mrWrite(() => dbUpdateRecord('reviews', rec, revFields), 'editReview') : { ok: false };
   if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'حفظ'; }
+  if (!wr.ok && !wr.pending) return;
+  REVIEWS = REVIEWS.map(r => r.id === reviewId ? { ...r, ...revFields } : r);
   showToast('تم تعديل تقييمك ✓');
   viewProductReviews(prodId);
   if (isAdminAuthed()) renderAdminReviews();
@@ -4880,8 +5039,10 @@ async function saveRevEdit(reviewId, prodId) {
 
 async function deleteMyReview(reviewId, prodId) {
   if (!await showConfirm('حذف تقييمك', 'هل تريد حذف تقييمك نهائياً؟')) return;
+  const rec = REVIEWS.find(r => r.id === reviewId); if (!rec) return;
+  const wr = await mrWrite(() => dbRemoveRecord('reviews', rec), 'deleteReview');
+  if (!wr.ok && !wr.pending) return;
   REVIEWS = REVIEWS.filter(r => r.id !== reviewId);
-  await saveDataStore('reviews', REVIEWS_STORAGE_KEY, REVIEWS);
   showToast('تم حذف تقييمك ✓');
   viewProductReviews(prodId);
   if (isAdminAuthed()) renderAdminReviews();
@@ -4889,8 +5050,10 @@ async function deleteMyReview(reviewId, prodId) {
 
 async function deleteReviewFromModal(reviewId, prodId) {
   if(!await showConfirm('حذف التقييم', 'هل تريد حذف هذا التقييم نهائياً؟')) return;
+  const rec = REVIEWS.find(r => r.id === reviewId); if (!rec) return;
+  const wr = await mrWrite(() => dbRemoveRecord('reviews', rec), 'deleteReview');
+  if (!wr.ok && !wr.pending) return;
   REVIEWS = REVIEWS.filter(r => r.id !== reviewId);
-  await saveDataStore('reviews', REVIEWS_STORAGE_KEY, REVIEWS);
   showToast('تم حذف التقييم ✓');
   viewProductReviews(prodId);
   renderAdminReviews();
@@ -4911,11 +5074,14 @@ document.getElementById('addReviewForm').addEventListener('submit', async (e) =>
     rating,
     text,
     userEmail: user.email || '',
+    uid: MR.auth.uid || null,
     userPic:   user.picture || '',
     userFrame: user.frame || getFrameType(user.email || '')
   };
+  newRev._key = String(newRev.id);
+  const wr = await mrWrite(() => dbSetRecord('reviews', newRev), 'addReview');
+  if (!wr.ok && !wr.pending) return;
   REVIEWS.push(newRev);
-  await saveDataStore('reviews', REVIEWS_STORAGE_KEY, REVIEWS);
   showToast('تمت إضافة تقييمك ✓');
   document.getElementById('addReviewForm').reset();
   viewProductReviews(prodId); // refresh
@@ -4924,21 +5090,21 @@ document.getElementById('addReviewForm').addEventListener('submit', async (e) =>
 
 /* ============ RENDER PRODUCTS ============ */
 function productCardHTML(p){
-  const badge = p.badge ? `<span class="stamp-badge stamp-${p.badge}">${p.badge==='new'?'NEW':'SALE'}</span>` : '';
+  const badge = (p.badge === 'new' || p.badge === 'sale') ? `<span class="stamp-badge stamp-${p.badge}">${p.badge==='new'?'NEW':'SALE'}</span>` : '';
   const oldPrice = p.old ? `<span class="product-old">${money(p.old)}</span>` : '';
   const isActive = p.active !== false;
   const isAdmin = isAdminAuthed();
   const stockQty = p.stock !== undefined ? p.stock : 100;
   
   let sizesHTML = '';
-  if (p.sizes && p.sizes.length > 0) { sizesHTML = `<div class="size-tags">${p.sizes.map(s => `<span class="size-tag">${s}</span>`).join('')}</div>`; }
+  if (p.sizes && p.sizes.length > 0) { sizesHTML = `<div class="size-tags">${p.sizes.map(s => `<span class="size-tag">${MR.esc(s)}</span>`).join('')}</div>`; }
 
   let colorsHTML = '';
   if (p.colors && p.colors.length > 0) {
     const shown = p.colors.slice(0, 7);
     const extra = p.colors.length - shown.length;
     colorsHTML = `<div class="product-colors">${shown.map(c =>
-      `<span class="product-color-dot" style="background:${c.hex};" title="${c.name}"></span>`
+      `<span class="product-color-dot" style="background:${MR.hex(c.hex)};" title="${MR.esc(c.name)}"></span>`
     ).join('')}${extra > 0 ? `<span class="product-colors-more">+${extra}</span>` : ''}</div>`;
   }
 
@@ -4951,7 +5117,7 @@ function productCardHTML(p){
 
   let buyBtnHTML = '';
   if (isActive && stockQty > 0) {
-    buyBtnHTML = `<button class="btn-add" onclick="event.stopPropagation(); addToCart(${p.id}, this)">أضف للعربة</button>`;
+    buyBtnHTML = `<button class="btn-add" onclick="event.stopPropagation(); addToCart(${MR.num(p.id)}, this)">أضف للعربة</button>`;
   } else if (!isActive) {
     buyBtnHTML = `<div class="out-of-stock-badge">المنتج غير متاح حالياً ⏸️</div>`;
   } else {
@@ -4962,23 +5128,23 @@ function productCardHTML(p){
   if (isAdmin) {
     adminControlsHTML = `
     <div class="admin-card-controls" onclick="event.stopPropagation()">
-      <button class="acb acb-edit" onclick="openEditProductModal(${p.id})">
+      <button class="acb acb-edit" onclick="openEditProductModal(${MR.num(p.id)})">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;flex-shrink:0;"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
         تعديل
       </button>
-      <button class="acb ${isActive ? 'acb-pause' : 'acb-play'}" onclick="event.stopPropagation(); toggleProductActive(${p.id})">
+      <button class="acb ${isActive ? 'acb-pause' : 'acb-play'}" onclick="event.stopPropagation(); toggleProductActive(${MR.num(p.id)})">
         ${isActive
           ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:13px;height:13px;flex-shrink:0;"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>توقيف`
           : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:13px;height:13px;flex-shrink:0;"><polygon points="5 3 19 12 5 21 5 3"/></svg>تفعيل`
         }
       </button>
-      <button class="acb acb-up" onclick="moveProductUp(${p.id})" title="تحريك لأعلى">
+      <button class="acb acb-up" onclick="moveProductUp(${MR.num(p.id)})" title="تحريك لأعلى">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="width:13px;height:13px;"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
       </button>
-      <button class="acb acb-down" onclick="moveProductDown(${p.id})" title="تحريك لأسفل">
+      <button class="acb acb-down" onclick="moveProductDown(${MR.num(p.id)})" title="تحريك لأسفل">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="width:13px;height:13px;"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
       </button>
-      <button class="acb acb-delete" onclick="event.stopPropagation(); deleteProduct(${p.id})">
+      <button class="acb acb-delete" onclick="event.stopPropagation(); deleteProduct(${MR.num(p.id)})">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;flex-shrink:0;"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
         حذف
       </button>
@@ -4986,10 +5152,10 @@ function productCardHTML(p){
   }
 
   return `
-  <article class="product-card reveal is-visible" onclick="openProductDetail(${p.id})" style="cursor:pointer;">
+  <article class="product-card reveal is-visible" onclick="openProductDetail(${MR.num(p.id)})" style="cursor:pointer;">
     <div class="product-card-inner">
       <div class="tag-hole"></div>
-      <div class="product-img">${badge}<img src="${p.img}" alt="${p.name}" loading="lazy" decoding="async"></div>
+      <div class="product-img">${badge}<img src="${MR.esc(MR.safeUrl(p.thumb || p.img))}" alt="${MR.esc(p.name)}" loading="lazy" decoding="async"></div>
       <div class="product-perf"></div>
       <div class="product-info">
         ${colorsHTML}
@@ -4997,28 +5163,28 @@ function productCardHTML(p){
           ${sizesHTML}
           ${stockBadge}
         </div>
-        <h3 class="product-name">${p.name}</h3>
+        <h3 class="product-name">${MR.esc(p.name)}</h3>
         <div class="product-price-row">
           <div class="price-wrap"><span class="product-price">${money(p.price)}</span>${oldPrice}</div>
-          <button class="${heartClass}" onclick="event.stopPropagation(); handleLikeAction(${p.id})" aria-label="أضف للمفضلة" data-action="like" data-id="${p.id}">
+          <button class="${heartClass}" onclick="event.stopPropagation(); handleLikeAction(${MR.num(p.id)})" aria-label="أضف للمفضلة" data-action="like" data-id="${MR.num(p.id)}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
             <span>${likeCount}</span>
           </button>
         </div>
         ${buyBtnHTML}
         <div style="display:flex; gap:6px; margin-top:8px;" onclick="event.stopPropagation()">
-          <button class="btn btn-sm btn-outline" style="flex:1; border:1px dashed var(--ink-soft);" onclick="viewProductReviews(${p.id})">التقييمات ⭐</button>
+          <button class="btn btn-sm btn-outline" style="flex:1; border:1px dashed var(--ink-soft);" onclick="viewProductReviews(${MR.num(p.id)})">التقييمات ⭐</button>
           <div class="share-wrap" style="flex:0 0 auto;">
-            <button class="btn-share" onclick="toggleShareMenu(event, ${p.id})" aria-label="مشاركة المنتج" style="padding:8px 12px; width:auto;">
+            <button class="btn-share" onclick="toggleShareMenu(event, ${MR.num(p.id)})" aria-label="مشاركة المنتج" style="padding:8px 12px; width:auto;">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
             </button>
-            <div class="share-menu" id="share-menu-${p.id}">
-              <button class="share-menu-item wa" onclick="shareViaWhatsApp(${p.id})">
+            <div class="share-menu" id="share-menu-${MR.num(p.id)}">
+              <button class="share-menu-item wa" onclick="shareViaWhatsApp(${MR.num(p.id)})">
                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.117.554 4.103 1.523 5.824L.057 23.5l5.846-1.532A11.943 11.943 0 0 0 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.818 9.818 0 0 1-5.006-1.373l-.358-.214-3.718.975.992-3.623-.234-.372A9.795 9.795 0 0 1 2.182 12c0-5.42 4.398-9.818 9.818-9.818s9.818 4.398 9.818 9.818-4.398 9.818-9.818 9.818z"/></svg>
                 مشاركة عبر واتساب
               </button>
               <div class="share-menu-divider"></div>
-              <button class="share-menu-item copy" onclick="copyProductLink(${p.id})">
+              <button class="share-menu-item copy" onclick="copyProductLink(${MR.num(p.id)})">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                 نسخ الرابط
               </button>
@@ -5052,10 +5218,12 @@ function renderProducts(){
   const filtered = PRODUCTS.filter(p => {
     if (state.filter === 'favorites') { if (!user || !user.favorites || !user.favorites.includes(p.id)) return false; }
     else if (state.filter !== 'all' && p.badge !== state.filter) { return false; }
-    if (term !== '' && !p.name.includes(term)) return false;
+    if (term !== '' && !(window.MRC ? MRC.matchSearch(p, term) : p.name.includes(term))) return false;
     if (state.maxPrice !== undefined && state.maxPrice !== Infinity && p.price > state.maxPrice) return false;
+    if (window.MRC && !MRC.filterProduct(p)) return false;
     return true;
   });
+  if (window.MRC) filtered.splice(0, filtered.length, ...MRC.sortList(filtered));
   
   if(filtered.length === 0){ grid.innerHTML = `<div class="empty-state"><strong>مفيش نتايج مطابقة</strong>جرّب كلمة تانية أو اختار فلتر مختلف.</div>`; return; }
   grid.innerHTML = filtered.map(productCardHTML).join('');
@@ -5093,17 +5261,38 @@ document.getElementById('adminFilterTabs').addEventListener('click', e => {
 /* ============ CART & LIKE LOGIC ============ */
 function findProduct(id){ return PRODUCTS.find(p=>p.id===id); }
 
-async function addToCart(id, triggerEl){
+/* كل سطر في السلة = منتج + مقاس + لون (نفس المنتج بمقاس تاني = سطر تاني) */
+const lineKey = (id, size, color) => `${id}|${size || ''}|${color || ''}`;
+const cartLineKey = i => lineKey(i.id, i.size, i.color);
+function needsVariantChoice(p) { return !!((p.sizes && p.sizes.length) || (p.colors && p.colors.length)); }
+
+async function addToCart(id, triggerEl, opts){
   if(!getUserData()) { showToast('سجّل دخولك الأول عشان تضيف للعربة 🛍️'); openUserAuthModal(); return; }
   const p = findProduct(id);
   if(!p) return;
-  const stockQty = p.stock !== undefined ? p.stock : 100;
-  const item = state.cart.find(i=>i.id===id);
+  if (p.active === false) { showToast('المنتج غير متاح حالياً', 'err'); return; }
+  const hasSizes = !!(p.sizes && p.sizes.length), hasColors = !!(p.colors && p.colors.length);
+  const size  = opts && opts.size  ? opts.size  : null;
+  const color = opts && opts.color ? opts.color : null;
+  /* من كارت المنتج (من غير اختيار): لازم العميل يختار المقاس/اللون الأول */
+  if ((hasSizes && !size) || (hasColors && !color)) {
+    showToast('اختار المقاس واللون الأول 👇', 'info');
+    if (!window._pdProductId) openProductDetail(id);
+    return;
+  }
+  if ((hasSizes && !p.sizes.includes(size)) || (hasColors && !p.colors.some(c => c.name === color))) {
+    showToast('الاختيار ده غير متاح للمنتج', 'err'); return;
+  }
+  const variantStock = stockOf(p, size, color);
+  const totalStock = stockOf(p);
+  const key = lineKey(id, size, color);
+  const item = state.cart.find(i => cartLineKey(i) === key);
   const currentQty = item ? item.qty : 0;
-  if(currentQty + 1 > stockQty) { showToast('المخزون المتوفر لا يكفي للكمية المطلوبة!'); return; }
-  
+  const productQty = state.cart.filter(i => i.id === id).reduce((s, i) => s + i.qty, 0);
+  if (currentQty + 1 > variantStock || productQty + 1 > totalStock) { showToast(`المتاح ${Math.min(variantStock, totalStock)} قطعة بس من الاختيار ده`, 'err'); return; }
+
   if(item) item.qty++;
-  else state.cart.push({id, qty:1});
+  else state.cart.push({id, qty:1, size, color});
   renderCart();
   showToast('تمت الإضافة للعربة ✓');
 
@@ -5173,16 +5362,15 @@ async function handleLikeAction(id) {
       favorites: user.favorites,
     }).catch(e => console.warn('saveUserProfile failed:', e));
 
-    /* حفظ الـ likes في Firebase مسار منفصل أسرع */
+    /* عدّاد اللايكات في مسار منفصل وبـ transaction (مش بنكتب كل المنتجات تاني) */
     if (useFirebase) {
-      firebase.database().ref(`productLikes/${id}`).set(product.likes)
+      const delta = isLiked ? -1 : 1;
+      const base = (product.likes || 0) - delta;
+      firebase.database().ref(`productLikes/${id}`)
+        .transaction(cur => Math.max(0, (typeof cur === 'number' ? cur : base) + delta))
         .catch(e => console.warn('likes write failed:', e));
     }
   }
-
-  /* 5. حفظ كامل المنتجات في Firebase (مش بنستناه) */
-  saveDataStore('products', PRODUCTS_STORAGE_KEY, PRODUCTS)
-    .catch(e => console.warn('products save failed:', e));
 }
 
 /* تحديث زرار القلب في الـ DOM مباشرة بدون re-render */
@@ -5202,31 +5390,47 @@ function _updateHeartBtn(productId, liked, likeCount) {
   });
 }
 
-async function removeFromCart(id){ state.cart = state.cart.filter(i=>i.id!==id); renderCart(); await saveCartToFirebase(); }
-async function changeQty(id, delta){
-  const item = state.cart.find(i=>i.id===id);
+async function removeFromCart(vk, silent){
+  const removed = state.cart.find(i => cartLineKey(i) === vk);
+  state.cart = state.cart.filter(i => cartLineKey(i) !== vk); renderCart(); await saveCartToFirebase();
+  if (removed && !silent && window.MRC) {
+    const p = findProduct(removed.id);
+    MRC.undoBar('اتشال "' + (p ? p.name : 'منتج') + '" من العربة', async () => { state.cart.push({ ...removed }); sanitizeCart(); renderCart(); await saveCartToFirebase(); });
+  }
+}
+async function changeQty(vk, delta){
+  const item = state.cart.find(i => cartLineKey(i) === vk);
   if(!item) return;
-  const p = findProduct(id);
-  const stockQty = p && p.stock !== undefined ? p.stock : 100;
-  if(delta > 0 && item.qty + delta > stockQty) { showToast('المخزون المتوفر لا يكفي!'); return; }
-  
+  const p = findProduct(item.id);
+  const lineStock = p ? stockOf(p, item.size, item.color) : 0;
+  const totalStock = p ? stockOf(p) : 0;
+  const productQty = state.cart.filter(i => i.id === item.id).reduce((s, i) => s + i.qty, 0);
+  if(delta > 0 && (item.qty + delta > lineStock || productQty + delta > totalStock)) { showToast('المخزون المتوفر لا يكفي!', 'err'); return; }
   item.qty += delta;
-  if(item.qty<=0){ await removeFromCart(id); return; }
+  if(item.qty<=0){ await removeFromCart(vk, true); return; }
   renderCart();
   await saveCartToFirebase();
 }
 function cartCount(){ return state.cart.reduce((s,i)=>s+i.qty,0); }
-function cartTotal(){ 
-  let total = state.cart.reduce((s,i)=>s+(findProduct(i.id) ? findProduct(i.id).price : 0)*i.qty,0);
-  if (state.appliedCoupon) {
-      total = total - (total * (state.appliedCoupon.discount / 100));
+
+/* حساب الإجماليات في مكان واحد (السلة + الدفع + الطلب) */
+function computeTotals(opts) {
+  const subtotal = state.cart.reduce((s,i)=>{ const p = findProduct(i.id); return s + (p ? Number(p.price) : 0) * i.qty; }, 0);
+  let discount = 0;
+  const c = state.appliedCoupon;
+  if (c && !(c.minOrder && subtotal < Number(c.minOrder))) {
+    discount = c.type === 'fixed' ? Math.min(subtotal, Number(c.amount) || 0) : subtotal * (Number(c.discount) || 0) / 100;
   }
-  return total;
+  discount = Math.round(discount * 100) / 100;
+  const shipping = (opts && typeof opts.shipping === 'number') ? opts.shipping : 0;
+  const pointsDiscount = Math.min(Math.max(0, (opts && opts.pointsDiscount) || 0), Math.max(0, subtotal - discount));
+  return { subtotal, discount, pointsDiscount, shipping, total: Math.max(0, Math.round((subtotal - discount - pointsDiscount + shipping) * 100) / 100) };
 }
+function cartTotal(){ return computeTotals().total; }
 
 async function getCouponUsageCount(couponCode, userEmail) {
   if (!userEmail) return 0;
-  const key = emailToKey(userEmail);
+  const key = userNodeKey(userEmail);
   if (useFirebase) {
     try {
       const snap = await firebase.database().ref(`couponUsage/${couponCode}/${key}`).once('value');
@@ -5242,7 +5446,7 @@ async function getCouponUsageCount(couponCode, userEmail) {
 
 async function incrementCouponUsage(couponCode, userEmail) {
   if (!userEmail) return;
-  const key = emailToKey(userEmail);
+  const key = userNodeKey(userEmail);
   const current = await getCouponUsageCount(couponCode, userEmail);
   const next = current + 1;
   /* حفظ فوري في localStorage */
@@ -5254,9 +5458,16 @@ async function incrementCouponUsage(couponCode, userEmail) {
   }
 }
 
+async function fetchCouponByCode(code) {
+  let c = null;
+  if (useFirebase && /^[A-Z0-9_-]{1,32}$/.test(code)) {
+    try { const s = await firebase.database().ref('coupons/' + code).once('value'); if (s.exists()) { c = s.val(); c._key = code; } } catch (e) { /* مش مسموح/مفيش اتصال */ }
+  }
+  return c || COUPONS.find(x => x.code === code) || null; /* القديم/وضع الانتقال */
+}
 async function applyCouponCode() {
   const code = document.getElementById('couponInput').value.trim().toUpperCase();
-  const coupon = COUPONS.find(c => c.code === code);
+  const coupon = await fetchCouponByCode(code);
   if (!coupon) {
     showToast('كوبون غير صالح ✕');
     state.appliedCoupon = null;
@@ -5290,29 +5501,53 @@ async function applyCouponCode() {
   renderCart();
 }
 
+function variantLabelHTML(i, p) {
+  const bits = [];
+  if (i.size) bits.push(`<span class="cart-variant">المقاس: <b>${MR.esc(i.size)}</b></span>`);
+  if (i.color) {
+    const col = p && p.colors ? p.colors.find(c => c.name === i.color) : null;
+    const hex = col && /^#[0-9a-f]{3,8}$/i.test(col.hex || '') ? col.hex : '#999';
+    bits.push(`<span class="cart-variant">اللون: <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${hex};border:1px solid rgba(0,0,0,.25);vertical-align:middle;margin:0 3px;"></span><b>${MR.esc(i.color)}</b></span>`);
+  }
+  return bits.length ? `<div class="cart-variants" style="font-size:.78rem;color:var(--ink-soft);display:flex;gap:10px;flex-wrap:wrap;margin:2px 0 4px;">${bits.join('')}</div>` : '';
+}
 function cartItemHTML(i){
   const p = findProduct(i.id);
   if(!p) return '';
+  const vk = cartLineKey(i);
+  const missing = needsVariantChoice(p) && ((p.sizes && p.sizes.length && !i.size) || (p.colors && p.colors.length && !i.color));
+  const warn = missing ? `<div style="font-size:.76rem;color:var(--stamp);font-weight:700;margin-bottom:4px;">لازم تختار المقاس/اللون — <a href="#" onclick="event.preventDefault();closeCart();openProductDetail(${MR.num(p.id)})">اختار دلوقتي</a></div>` : '';
   return `
   <div class="cart-item">
-    <img src="${p.img}" alt="${p.name}">
+    <img src="${MR.esc(MR.safeUrl(p.thumb || p.img))}" alt="${MR.esc(p.name)}">
     <div class="cart-item-info">
-      <h4>${p.name}</h4>
+      <h4>${MR.esc(p.name)}</h4>
+      ${variantLabelHTML(i, p)}${warn}
       <span class="cart-item-price">${money(p.price)}</span>
       <div class="qty-control">
-        <button data-action="dec" data-id="${p.id}" aria-label="تقليل">−</button>
+        <button data-action="dec" data-vk="${MR.esc(vk)}" aria-label="تقليل">−</button>
         <span>${i.qty}</span>
-        <button data-action="inc" data-id="${p.id}" aria-label="زيادة">+</button>
+        <button data-action="inc" data-vk="${MR.esc(vk)}" aria-label="زيادة">+</button>
       </div>
     </div>
-    <button class="cart-item-remove" data-action="remove" data-id="${p.id}" aria-label="حذف">×</button>
+    <button class="cart-item-remove" data-action="remove" data-vk="${MR.esc(vk)}" aria-label="حذف">×</button>
   </div>`;
 }
 
 /* ============ CART SANITIZE ============ */
 function sanitizeCart() {
   const before = state.cart.length;
-  state.cart = state.cart.filter(i => findProduct(i.id) !== undefined);
+  const merged = new Map();
+  state.cart.forEach(i => {
+    const p = findProduct(i.id);
+    if (!p || !(i.qty > 0)) return;
+    const size  = i.size  && p.sizes  && p.sizes.includes(i.size) ? i.size : null;
+    const color = i.color && p.colors && p.colors.some(c => c.name === i.color) ? i.color : null;
+    const k = lineKey(i.id, size, color);
+    const ex = merged.get(k);
+    if (ex) ex.qty += i.qty; else merged.set(k, { id: i.id, qty: Math.floor(i.qty), size, color });
+  });
+  state.cart = Array.from(merged.values());
   const removed = before - state.cart.length;
   if (removed > 0) {
     showToast(`تم حذف ${removed} منتج غير متوفر من عربتك تلقائياً`);
@@ -5322,25 +5557,32 @@ function sanitizeCart() {
 function saveCartToFirebase() {
   const user = getUserData();
   if (!user || !user.email) return;
-  const key = emailToKey(user.email);
+  const key = userNodeKey(user.email);
   /* حفظ فوري في localStorage */
   localStorage.setItem('mrstore_cart_' + key, JSON.stringify(state.cart));
   /* Firebase في الخلفية */
   if (useFirebase) {
     firebase.database().ref('userCarts/' + key).set(state.cart)
       .catch(e => console.warn('cart save failed:', e));
+    if (MR.auth.uid) firebase.database().ref('cartMeta/' + MR.auth.uid).set(state.cart.length ? { updatedAt: Date.now(), count: cartCount() } : null).catch(() => {});
   }
   return Promise.resolve();
 }
 
 async function loadCartFromFirebase(email) {
-  const key = emailToKey(email);
+  const key = userNodeKey(email);
   if (useFirebase) {
     try {
       const snap = await firebase.database().ref('userCarts/' + key).once('value');
       if (snap.exists()) {
         const val = snap.val();
         return Array.isArray(val) ? val : [];
+      }
+      /* ترحيل: سلة قديمة متخزنة بالإيميل */
+      const legacyKey = emailToKey(email);
+      if (legacyKey !== key) {
+        const old = await firebase.database().ref('userCarts/' + legacyKey).once('value');
+        if (old.exists() && Array.isArray(old.val())) return old.val();
       }
     } catch(e) {}
   }
@@ -5362,18 +5604,19 @@ function renderCart(){
   }
   wrap.innerHTML = state.cart.length === 0 ? `<div class="cart-empty">لسه مفيش حاجة في العربة.<br>يلا نتصفح المنتجات؟</div>` : state.cart.map(cartItemHTML).join('');
   
-  const origTotal = state.cart.reduce((s,i)=>s+(findProduct(i.id) ? findProduct(i.id).price : 0)*i.qty,0);
-  const finalTotal = cartTotal();
+  const totals = computeTotals();
+  const finalTotal = totals.total;
   
-  if (state.appliedCoupon) {
+  if (state.appliedCoupon && totals.discount > 0) {
       document.getElementById('discountRow').style.display = 'flex';
-      document.getElementById('discountAmountText').textContent = state.appliedCoupon.discount + '%';
+      document.getElementById('discountAmountText').textContent = state.appliedCoupon.type === 'fixed' ? ('-' + money(totals.discount)) : (state.appliedCoupon.discount + '%');
   } else {
       document.getElementById('discountRow').style.display = 'none';
   }
 
   document.getElementById('cartSubtotal').textContent = money(finalTotal);
   document.getElementById('checkoutTotal').textContent = money(finalTotal);
+  if (window.MRC && checkoutModal.classList.contains('open')) MRC.renderCheckoutExtras();
   document.getElementById('checkoutBtn').disabled = state.cart.length === 0;
   updateFreeShippingBar();
 }
@@ -5392,10 +5635,10 @@ document.getElementById('productGrid').addEventListener('click', e=>{
 document.getElementById('cartItems').addEventListener('click', e=>{
   const btn = e.target.closest('button[data-action]');
   if(!btn) return;
-  const id = Number(btn.dataset.id);
-  if(btn.dataset.action==='inc') changeQty(id,1);
-  if(btn.dataset.action==='dec') changeQty(id,-1);
-  if(btn.dataset.action==='remove') removeFromCart(id);
+  const vk = btn.dataset.vk;
+  if(btn.dataset.action==='inc') changeQty(vk,1);
+  if(btn.dataset.action==='dec') changeQty(vk,-1);
+  if(btn.dataset.action==='remove') removeFromCart(vk);
 });
 
 /* ============ CART PAGE NAVIGATION ============ */
@@ -5442,12 +5685,52 @@ const checkoutOverlay = document.getElementById('checkoutOverlay');
 const checkoutForm = document.getElementById('checkoutForm');
 const successView = document.getElementById('successView');
 
+// ============ CHECKOUT / إنشاء الطلب ============
+/* القاعدة: مفيش رسالة نجاح ولا تفريغ للسلة إلا بعد ما Firebase يأكد إن الطلب اتحفظ فعلاً.
+   لو النت فصل: الطلب بيفضل متخزن على الجهاز (outbox) بمعرّف ثابت، وبيتبعت تاني من غير تكرار. */
+let _checkoutBusy = false;
+let _pendingOrder = null;      /* طلب لسه مش متأكد حفظه */
+
+const cartSignature = () => JSON.stringify(state.cart.map(i => [cartLineKey(i), i.qty]).sort());
+
+function setCheckoutStatus(kind, msg) {
+  const box = document.getElementById('checkoutStatus');
+  const btn = document.getElementById('checkoutSubmitBtn');
+  const retry = document.getElementById('checkoutRetryBtn');
+  if (!box || !btn) return;
+  const colors = { saving: '#5366DF', pending: '#8a6d1d', failed: '#B3261E', info: '#5366DF' };
+  if (!kind) { box.style.display = 'none'; box.textContent = ''; btn.disabled = false; btn.textContent = 'تأكيد الطلب عبر واتساب'; if (retry) retry.style.display = 'none'; return; }
+  box.style.display = 'block';
+  box.style.color = colors[kind] || '#333';
+  box.style.borderColor = colors[kind] || '#333';
+  box.textContent = msg;
+  btn.disabled = (kind === 'saving');
+  btn.textContent = kind === 'saving' ? 'جاري حفظ الطلب…' : (kind === 'pending' ? 'إعادة المحاولة' : 'تأكيد الطلب عبر واتساب');
+  if (retry) retry.style.display = 'none';
+}
+
+function renderCheckoutSummary() {
+  const el = document.getElementById('checkoutItems'); if (!el) return;
+  el.innerHTML = state.cart.map(i => {
+    const p = findProduct(i.id); if (!p) return '';
+    const v = [i.size ? 'المقاس: ' + MR.esc(i.size) : '', i.color ? 'اللون: ' + MR.esc(i.color) : ''].filter(Boolean).join(' · ');
+    return `<div style="display:flex;justify-content:space-between;gap:8px;font-size:.84rem;padding:5px 0;border-bottom:1px dashed var(--line);">
+      <span>${MR.esc(p.name)}${v ? `<br><small style="color:var(--ink-soft)">${v}</small>` : ''} × ${i.qty}</span>
+      <strong>${money(p.price * i.qty)}</strong></div>`;
+  }).join('');
+}
+
 function openCheckout(){
   if(state.cart.length === 0) return;
   const user = getUserData();
   if (user && user.name) document.getElementById('custName').value = user.name;
   checkoutForm.style.display = 'block';
   successView.classList.remove('show');
+  renderCheckoutSummary();
+  if (window.MRC) MRC.onCheckoutOpen();
+  if (_pendingOrder && _pendingOrder._sig === cartSignature()) {
+    setCheckoutStatus('pending', 'طلبك لسه متأكدش حفظه (مفيش اتصال). اضغط "إعادة المحاولة" وهنكمّل من غير ما نكرر الطلب.');
+  } else { _pendingOrder = null; setCheckoutStatus(null); }
   checkoutModal.classList.add('open');
   checkoutOverlay.classList.add('open');
 }
@@ -5459,87 +5742,275 @@ document.getElementById('checkoutBtn').addEventListener('click', ()=>{
 document.getElementById('checkoutCloseBtn').addEventListener('click', closeCheckout);
 checkoutOverlay.addEventListener('click', closeCheckout);
 
-// ============ تكملة الكود وإصلاح الإرسال لواتساب (الذي كان مقطوعاً) ============
-checkoutForm.addEventListener('submit', async e=>{
-  e.preventDefault();
-  const name = document.getElementById('custName').value.trim();
-  const phone = document.getElementById('custPhone').value.trim();
-  const city = document.getElementById('custCity').value.trim();
-  const address = document.getElementById('custAddress').value.trim();
-
-  let msg = `طلب جديد من MR Store\n\nالاسم: ${name}\nالهاتف: ${phone}\nالمحافظة: ${city}\nالعنوان: ${address}\n\nالمنتجات:\n`;
-  state.cart.forEach(i=>{
-    const p = findProduct(i.id);
-    if(p) {
-        msg += `- ${p.name} × ${i.qty} = ${money(p.price*i.qty)}\n`;
-    }
-  });
-
-  if (state.appliedCoupon) {
-      msg += `\nكود الخصم: ${state.appliedCoupon.code} (${state.appliedCoupon.discount}%)`;
-  }
-  msg += `\n\nالإجمالي المطلوب: ${money(cartTotal())}\n(الدفع عند الاستلام)`;
-
-  // إعداد الطلب ليتم إضافته إلى قاعدة البيانات
-  const orderData = {
-    id: Date.now(),
-    name, phone, city, address,
-    items: state.cart,
-    total: cartTotal(),
-    status: 'pending',
-    date: new Date().toLocaleDateString('ar-EG')
+function readCheckoutForm() {
+  return {
+    name: document.getElementById('custName').value.trim(),
+    phone: document.getElementById('custPhone').value.trim(),
+    city: document.getElementById('custCity').value.trim(),
+    address: document.getElementById('custAddress').value.trim(),
+    ...(window.MRC ? (() => { const t = MRC.checkoutTotals(); return { shipping: t.shipping, pointsUsed: t.pointsUsed, pointsDiscount: t.pointsDiscount }; })() : {})
   };
-
-  await addOrder(orderData);
-
-  // خصم الكميات من المخزون
-  let stockChanged = false;
-  state.cart.forEach(item => {
-    const prod = findProduct(item.id);
-    if (prod && prod.stock !== undefined) {
-      prod.stock = Math.max(0, prod.stock - item.qty);
-      stockChanged = true;
-    }
-  });
-  if (stockChanged) {
-    // حفظ التحديث في Firebase بدون انتظار
-    saveDataStore('products', PRODUCTS_STORAGE_KEY, PRODUCTS)
-      .catch(e => console.warn('stock update failed:', e));
+}
+function validateCheckoutForm(f) {
+  if (f.name.length < 2) return 'اكتب اسمك بالكامل';
+  if (!/^\+?\d{10,14}$/.test(f.phone.replace(/[\s-]/g, ''))) return 'رقم الهاتف غير صحيح';
+  if (f.city.length < 2) return 'اكتب المحافظة';
+  if (f.address.length < 5) return 'اكتب العنوان بالتفصيل';
+  return null;
+}
+/* مراجعة السلة قبل الإرسال (من الأحدث المتاح عندنا) */
+function validateCartForCheckout() {
+  for (const i of state.cart) {
+    const p = findProduct(i.id);
+    if (!p || p.active === false) return `المنتج "${p ? p.name : ''}" لم يعد متاحاً`;
+    if (needsVariantChoice(p) && ((p.sizes && p.sizes.length && !i.size) || (p.colors && p.colors.length && !i.color))) return `اختار المقاس/اللون للمنتج "${p.name}"`;
+    if (i.qty > stockOf(p, i.size, i.color)) return `الكمية المتاحة من "${p.name}" ${stockOf(p, i.size, i.color)} فقط`;
   }
+  return null;
+}
 
-  // إعداد رابط واتساب
-  const waUrl = `https://wa.me/2${STORE_WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`;
+function buildOrderFromCart(form) {
+  const user = getUserData();
+  const totals = computeTotals({ shipping: form.shipping || 0, pointsDiscount: form.pointsDiscount || 0 });
+  const id = Date.now();
+  const key = 'o' + id + '_' + MR.uuid().slice(0, 4);
+  const items = state.cart.map(i => {
+    const p = findProduct(i.id);
+    return { id: i.id, name: p.name, price: Number(p.price), qty: i.qty, size: i.size || null, color: i.color || null, vk: vKey(i.size, i.color) };
+  });
+  const qtyByProduct = {}, qtyByVariant = {};
+  items.forEach(it => {
+    qtyByProduct[it.id] = (qtyByProduct[it.id] || 0) + it.qty;
+    (qtyByVariant[it.id] = qtyByVariant[it.id] || {})[it.vk] = ((qtyByVariant[it.id] || {})[it.vk] || 0) + it.qty;
+  });
+  const c = state.appliedCoupon;
+  const order = {
+    id, name: form.name, phone: form.phone, city: form.city, address: form.address,
+    items, total: totals.total, subtotal: totals.subtotal, discount: totals.discount, shipping: totals.shipping,
+    pointsUsed: totals.pointsDiscount > 0 ? (form.pointsUsed || 0) : 0, pointsDiscount: totals.pointsDiscount || 0,
+    coupon: c ? { code: c.code, pct: Number(c.discount) || 0, type: c.type || 'percent', amount: Number(c.amount) || 0 } : null,
+    status: 'pending', date: new Date().toLocaleDateString('ar-EG'), createdAt: id,
+    uid: MR.auth.uid || null,
+    customerAuthId: (user && (user.email || user.name)) || ('guest_' + id),
+    qtyByProduct, qtyByVariant,
+    history: { h0: { status: 'pending', ts: id } }
+  };
+  order._key = key;
+  order._sig = cartSignature();
+  return order;
+}
+
+function buildWhatsAppUrl(order) {
+  let msg = `طلب جديد من MR Store\n\nرقم الطلب: #${order.id}\nالاسم: ${order.name}\nالهاتف: ${order.phone}\nالمحافظة: ${order.city}\nالعنوان: ${order.address}\n\nالمنتجات:\n`;
+  order.items.forEach(it => {
+    const v = [it.size ? `المقاس: ${it.size}` : '', it.color ? `اللون: ${it.color}` : ''].filter(Boolean).join('، ');
+    msg += `- ${it.name}${v ? ` (${v})` : ''} × ${it.qty} = ${money(it.price * it.qty)}\n`;
+  });
+  if (order.coupon) msg += `\nكود الخصم: ${order.coupon.code}${order.coupon.type === 'fixed' ? '' : ` (${order.coupon.pct}%)`}`;
+  if (order.pointsDiscount) msg += `\nخصم النقاط: ${money(order.pointsDiscount)}`;
+  if (order.shipping) msg += `\nالشحن: ${money(order.shipping)}`;
+  msg += `\n\nالإجمالي المطلوب: ${money(order.total)}\n(الدفع عند الاستلام)`;
+  return `https://wa.me/2${STORE_WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`;
+}
+
+/* حجز المخزون + حفظ الطلب في عملية واحدة ذرية (multi-path update).
+   القواعد على الخادم بتتأكد إن الخصم = الكمية المطلوبة بالظبط وإن الكمية السابقة لسه زي ما قرأناها،
+   فلو حد اشترى آخر قطعة قبلنا الكتابة بتترفض بالكامل ونقرأ المخزون تاني ونعيد المحاولة. */
+async function submitOrder(order) {
+  const db = firebase.database();
+  const key = order._key, T = MR.config.readTimeoutMs;
+  const isDenied = e => !!e && /PERMISSION_DENIED/i.test(String(e.code || e.message));
+  const isTimeout = e => !!e && e.code === 'mr/timeout';
+
+  /* لو مفيش اتصال: مش هنعلّق الواجهة، الطلب متخزن على الجهاز ويتبعت أول ما النت يرجع */
+  if (!(await MR.waitOnline(2500))) return { status: 'pending', reason: 'offline' };
+
+  /* 0. لو الطلب ده اتحفظ قبل كده (إعادة محاولة) → ده نجاح، مفيش تكرار */
+  try {
+    const ex = await MR.withTimeout(db.ref('orders/' + key).once('value'), T, 'check');
+    if (ex.exists()) return { status: 'confirmed' };
+  } catch (e) { if (isTimeout(e)) return { status: 'pending', reason: 'offline' }; /* مش مسموح بقراءة طلب مش موجود = عادي */ }
+
+  const stockFail = (p, avail) => ({ status: 'failed', reason: 'stock', name: p ? p.name : '', available: avail });
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let inv;
+    try { inv = (await MR.withTimeout(db.ref('inventory').once('value'), T, 'inventory')).val() || {}; }
+    catch (e) { if (isTimeout(e)) return { status: 'pending', reason: 'offline' }; inv = INVENTORY; }
+    INVENTORY = inv; applyInventory();
+
+    const updates = {}; const legacy = [];
+    for (const pid of Object.keys(order.qtyByProduct)) {
+      const p = PRODUCTS.find(x => String(x.id) === pid);
+      const q = order.qtyByProduct[pid];
+      if (!p || p.active === false) return { status: 'failed', reason: 'unavailable', name: p ? p.name : '' };
+      const node = inv[pid];
+      if (!node || typeof node.total !== 'number') {          /* مخزون لسه ماتحولش لـ inventory/ (وضع الانتقال) */
+        const legacyStock = p._legacyStock !== undefined ? p._legacyStock : (p.stock !== undefined ? p.stock : 100);
+        if (legacyStock < q) return stockFail(p, legacyStock);
+        legacy.push({ pid, q, p });
+        continue;
+      }
+      if (node.total < q) return stockFail(p, node.total);
+      const vmap = order.qtyByVariant[pid] || {};
+      for (const vk of Object.keys(vmap)) {
+        if (node.v && typeof node.v[vk] === 'number') {
+          if (node.v[vk] < vmap[vk]) return stockFail(p, node.v[vk]);
+          updates[`inventory/${pid}/v/${vk}`] = node.v[vk] - vmap[vk];
+        }
+      }
+      updates[`inventory/${pid}/total`] = node.total - q;
+      updates[`inventory/${pid}/lastOrder`] = key;
+      const lk = db.ref().push().key;
+      updates[`inventoryLog/${lk}`] = { ts: Date.now(), pid, delta: -q, after: node.total - q, reason: 'order', orderKey: key, by: MR.auth.uid || null };
+    }
+
+    /* استخدام الكوبون (حد لكل مستخدم) جوه نفس العملية الذرية */
+    if (order.coupon && order.coupon.code) {
+      const u = getUserData();
+      const used = await getCouponUsageCount(order.coupon.code, u && u.email);
+      updates[`couponUsage/${order.coupon.code}/${userNodeKey(u && u.email)}`] = used + 1;
+    }
+
+    /* استبدال النقاط: خصم الرصيد جوه نفس العملية الذرية (القاعدة بتتأكد إن الخصم = pointsUsed في الطلب) */
+    if (order.pointsUsed > 0) {
+      if (!MR.auth.uid) return { status: 'failed', reason: 'points' };
+      let bal = 0;
+      try { bal = Number((await MR.withTimeout(db.ref('points/' + MR.auth.uid + '/balance').once('value'), T, 'points')).val()) || 0; }
+      catch (e) { if (isTimeout(e)) return { status: 'pending', reason: 'offline' }; }
+      if (bal < order.pointsUsed) return { status: 'failed', reason: 'points' };
+      updates[`points/${MR.auth.uid}/balance`] = bal - order.pointsUsed;
+      updates[`points/${MR.auth.uid}/lastOrder`] = key;
+    }
+
+    /* وضع الانتقال: خصم المخزون القديم بـ transaction (مع تراجع لو حصل فشل) */
+    const reserved = [];
+    const rollback = async () => {
+      for (const L of reserved) { try { await db.ref('products/' + recKey(L.p) + '/stock').transaction(c => (typeof c === 'number' ? c + L.q : c)); } catch (e) {} }
+    };
+    try {
+      for (const L of legacy) {
+        const r = await MR.withTimeout(db.ref('products/' + recKey(L.p) + '/stock').transaction(cur => (typeof cur === 'number' && cur >= L.q) ? cur - L.q : undefined), T, 'stockTx');
+        if (!r.committed) { await rollback(); return stockFail(L.p, L.p.stock); }
+        reserved.push(L);
+      }
+    } catch (e) { await rollback(); return isTimeout(e) ? { status: 'pending', reason: 'offline' } : { status: 'failed', reason: 'write', error: e }; }
+
+    updates['orders/' + key] = stripKey(order);
+    delete updates['orders/' + key]._sig;
+    const wp = dbMultiUpdate(updates, 'order');
+    try {
+      await MR.withTimeout(wp, MR.config.writeTimeoutMs, 'order');
+      return { status: 'confirmed' };
+    } catch (e) {
+      if (isTimeout(e)) {
+        /* الكتابة متعلّقة (أوفلاين): Firebase هيبعتها أول ما النت يرجع — لو نجحت بعدين نكمّل تلقائي */
+        wp.then(() => mrOnLateOrderConfirm(order), () => rollback());
+        return { status: 'pending', reason: 'timeout' };
+      }
+      await rollback();
+      if (isDenied(e) && attempt < 3) {
+        try { const ex = await db.ref('orders/' + key).once('value'); if (ex.exists()) return { status: 'confirmed' }; } catch (e2) {}
+        continue;   /* غالباً حد غيّر المخزون قبلنا → نقرأه تاني ونعيد */
+      }
+      return { status: 'failed', reason: 'write', error: e };
+    }
+  }
+  return { status: 'failed', reason: 'conflict' };
+}
+
+function finalizeOrderSuccess(order, interactive) {
+  MR.outbox.remove('order', order._key);
+  const sameCart = order._sig && order._sig === cartSignature();
+  if (_pendingOrder && _pendingOrder._key === order._key) _pendingOrder = null;
+  if (!ORDERS.some(o => o._key === order._key)) { ORDERS.unshift({ ...order }); _lsSet(ORDERS_STORAGE_KEY, ORDERS); }
+  MR.emit('order:confirmed', order);
+  if (order.coupon && order.coupon.code) {
+    const u = getUserData(); const k = userNodeKey(u && u.email);
+    try { localStorage.setItem(`mrstore_coupon_usage_${order.coupon.code}_${k}`, String((Number(localStorage.getItem(`mrstore_coupon_usage_${order.coupon.code}_${k}`)) || 0) + 1)); } catch (e) {}
+  }
+  if (sameCart || interactive) { state.cart = []; state.appliedCoupon = null; renderCart(); saveCartToFirebase(); }
+  const waUrl = buildWhatsAppUrl(order);
   document.getElementById('waFallback').href = waUrl;
-
-  // تغيير واجهة المستخدم للنجاح
+  setCheckoutStatus(null);
   checkoutForm.style.display = 'none';
   successView.classList.add('show');
-  
-  // تسجيل استخدام الكوبون في Firebase لو كان مفعّلاً
-  if (state.appliedCoupon && state.appliedCoupon.maxUsesPerUser) {
-    const user = getUserData();
-    if (user && user.email) {
-      await incrementCouponUsage(state.appliedCoupon.code, user.email);
-    }
-  }
-
-  // إطلاق كونفيتي 🎉
   launchConfetti();
+  setTimeout(updateOrdersBadge, 800);
+  if (interactive) window.open(waUrl, '_blank');
+}
+function mrOnLateOrderConfirm(order) {
+  if (!MR.outbox.has('order', order._key)) return;
+  const modalOpen = checkoutModal.classList.contains('open');
+  finalizeOrderSuccess(order, false);
+  if (!modalOpen) showToast(`تم تأكيد طلبك #${order.id} ✓`, 'ok');
+}
 
-  // تحديث badge الطلبات
-  setTimeout(updateOrdersBadge, 1000);
+function handleOrderResult(res, order) {
+  if (res.status === 'confirmed') { finalizeOrderSuccess(order, true); return; }
+  if (res.status === 'pending') {
+    const r = document.getElementById('checkoutRetryBtn');
+    setCheckoutStatus('pending', 'لسه مقدرناش نأكد حفظ الطلب (مفيش اتصال ثابت). طلبك متخزن على جهازك ومتحفظش كمكرر. اضغط "إعادة المحاولة" أو استنى لحد ما النت يرجع.');
+    return;
+  }
+  /* فشل نهائي: ننضّف الطلب المعلّق ونوضّح السبب (السلة تفضل زي ما هي) */
+  MR.outbox.remove('order', order._key); _pendingOrder = null;
+  let msg = 'تعذر حفظ الطلب. السلة زي ما هي — تأكد من الاتصال وحاول تاني.';
+  if (res.reason === 'stock') {
+    msg = res.available > 0 ? `الكمية المتاحة من "${res.name}" ${res.available} فقط — عدّل الكمية وحاول تاني.` : `"${res.name}" نفدت الكمية.`;
+  } else if (res.reason === 'unavailable') msg = `المنتج "${res.name}" لم يعد متاحاً.`;
+  else if (res.reason === 'conflict') msg = 'الطلبات كتير دلوقتي، حاول تاني بعد لحظات.';
+  else if (res.reason === 'points') msg = 'رصيد النقاط اتغيّر — الغي استخدام النقاط أو حدّث الصفحة وحاول تاني.';
+  else if (res.error && /PERMISSION_DENIED/i.test(String(res.error.code || res.error.message))) msg = 'مش مسموح بحفظ الطلب. سجّل خروج وادخل تاني وحاول.';
+  setCheckoutStatus('failed', msg);
+  sanitizeCart(); renderCart(); renderCheckoutSummary();
+}
 
-  // إفراغ سلة التسوق
-  state.cart = [];
-  state.appliedCoupon = null;
-  renderCart();
+checkoutForm.addEventListener('submit', async e=>{
+  e.preventDefault();
+  if (_checkoutBusy) return;                       /* منع الضغط المتكرر */
+  const form = readCheckoutForm();
+  const formErr = validateCheckoutForm(form);
+  if (formErr) { setCheckoutStatus('failed', formErr); return; }
+  if (MR.config.requireFirebaseAuth && !MR.auth.uid) { setCheckoutStatus('failed', 'سجّل دخول بحسابك الأول.'); return; }
 
-  // فتح صفحة واتساب
-  window.open(waUrl, '_blank');
+  let order = _pendingOrder && _pendingOrder._sig === cartSignature() ? _pendingOrder : null;
+  if (order) {                                       /* إعادة محاولة لنفس الطلب (نفس المعرّف) */
+    Object.assign(order, form);
+  } else {
+    const cartErr = validateCartForCheckout();
+    if (cartErr) { setCheckoutStatus('failed', cartErr); return; }
+    order = buildOrderFromCart(form);
+    _pendingOrder = order;
+    MR.outbox.add('order', order._key, order);       /* نحفظه على الجهاز لحد ما يتأكد */
+  }
+  _checkoutBusy = true;
+  setCheckoutStatus('saving', 'بنحفظ طلبك وبنحجز الكمية…');
+  try {
+    const res = await submitOrder(order);
+    handleOrderResult(res, order);
+  } catch (err) {
+    console.error('submitOrder crashed', err);
+    handleOrderResult({ status: 'failed', reason: 'write', error: err }, order);
+  } finally { _checkoutBusy = false; }
 });
 
+/* طلبات اتبعتت قبل ما التطبيق يتقفل/النت يفصل: نكمّلها تلقائي من غير تكرار */
+async function mrResumePendingOrders() {
+  if (_checkoutBusy) return;
+  const u = getUserData(); if (!u) return;
+  const mine = MR.outbox.list().filter(x => x.kind === 'order' && x.payload && (x.payload.customerAuthId === (u.email || u.name)));
+  for (const entry of mine) {
+    MR.outbox.bump('order', entry.id);
+    const res = await submitOrder(entry.payload);
+    if (res.status === 'confirmed') { finalizeOrderSuccess(entry.payload, false); showToast(`تم تأكيد طلبك #${entry.payload.id} ✓`, 'ok'); }
+    else if (res.status === 'failed') { MR.outbox.remove('order', entry.id); showToast(`الطلب #${entry.payload.id} لم يكتمل (الكمية غير متاحة)`, 'err'); }
+  }
+}
+MR.on('net:online', () => { setTimeout(mrResumePendingOrders, 500); });
+
 /* ============ ADMIN LOGIC (تم إضافتها وتفعيلها) ============ */
-function getAdminGoogleEmail() { return localStorage.getItem(ADMIN_EMAIL_KEY); }
+function getAdminGoogleEmail() { return MR.isAdmin() ? MR.auth.email : null; }
 
 function updateAdminNavVisibility() {
   const isAd = isAdminAuthed();
@@ -5549,20 +6020,9 @@ function updateAdminNavVisibility() {
   document.getElementById('editBannerBtn').style.display = isAd ? 'inline-flex' : 'none';
 }
 
-document.getElementById('adminLoginForm').addEventListener('submit', e => {
-  e.preventDefault();
-  if (document.getElementById('adminPasswordInput').value === ADMIN_PASSWORD) {
-    sessionStorage.setItem('mrstore_admin_auth', '1');
-    document.getElementById('adminLoginError').classList.remove('show');
-    openAdminDashboard();
-  } else {
-    document.getElementById('adminLoginError').classList.add('show');
-  }
-});
-
-document.getElementById('adminLogoutBtn').addEventListener('click', () => {
-  sessionStorage.removeItem('mrstore_admin_auth');
-  localStorage.removeItem(ADMIN_EMAIL_KEY);
+document.getElementById('adminLogoutBtn').addEventListener('click', async () => {
+  try { await MR.auth.signOut(); } catch(e) {}
+  setUserData(null);
   location.hash = '#top';
   location.reload();
 });
@@ -5571,42 +6031,138 @@ function openAdminDashboard() {
   document.getElementById('adminLoginWrap').style.display = 'none';
   document.getElementById('adminDashboard').style.display = 'block';
   const email = getAdminGoogleEmail();
-  document.getElementById('adminAuthedAs').textContent = email ? `مسجل كـ: ${email}` : 'مسجل بكلمة المرور';
+  document.getElementById('adminAuthedAs').textContent = email ? `مسجل كـ: ${email} (${MR.auth.role})` : '';
   updateAdminNavVisibility();
   loadAdminData();
 }
 
+const ADMIN_TAB_IDS = { orders: 'adminTabOrders', coupons: 'adminTabCoupons', reviews: 'adminTabReviews', flashsale: 'adminTabFlashSale' };
 function switchAdminTab(e, tab) {
   document.querySelectorAll('.admin-main-tabs button').forEach(b => b.classList.remove('active'));
-  e.target.classList.add('active');
-  document.getElementById('adminTabOrders').style.display    = tab === 'orders'    ? 'block' : 'none';
-  document.getElementById('adminTabCoupons').style.display   = tab === 'coupons'   ? 'block' : 'none';
-  document.getElementById('adminTabReviews').style.display   = tab === 'reviews'   ? 'block' : 'none';
-  const fsTab = document.getElementById('adminTabFlashSale');
-  if (fsTab) fsTab.style.display = tab === 'flashsale' ? 'block' : 'none';
+  if (e && e.target) e.target.classList.add('active');
+  document.querySelectorAll('[id^="adminTab"]').forEach(el => { el.style.display = 'none'; });
+  const id = ADMIN_TAB_IDS[tab] || ('adminTab' + tab.charAt(0).toUpperCase() + tab.slice(1));
+  const target = document.getElementById(id);
+  if (target) target.style.display = 'block';
   if (tab === 'flashsale') refreshFlashSaleAdminUI();
+  if (window.MRAdmin && MRAdmin.onTab) MRAdmin.onTab(tab);
 }
 
 async function loadAdminData() {
   await loadOrders();
+  refreshStaffListeners();
   renderAdminOrders();
   renderAdminCoupons();
   renderAdminReviews();
   updateAdminStats();
+  if (window.MRAdmin) MRAdmin.afterLoad();
 }
 
+/* ============ حالات الطلب (تتبع بمراحل واضحة) ============ */
+const ORDER_STAGES = ['pending', 'confirming', 'preparing', 'shipped', 'out_for_delivery', 'delivered'];
+const ORDER_STATUS = {
+  pending:          { ar: 'تم استلام الطلب', en: 'Order received',   icon: '📥', bg: '#F3E6DA', fg: 'var(--stamp)' },
+  confirming:       { ar: 'جاري التأكيد',     en: 'Confirming',        icon: '☎️', bg: '#FFF4D6', fg: '#8a6d1d' },
+  preparing:        { ar: 'قيد التجهيز',      en: 'Preparing',         icon: '📦', bg: '#EAE6FB', fg: '#5B4BC4' },
+  shipped:          { ar: 'تم الشحن',         en: 'Shipped',           icon: '🚚', bg: '#E8F0FB', fg: '#5366DF' },
+  out_for_delivery: { ar: 'خرج للتوصيل',      en: 'Out for delivery',  icon: '🛵', bg: '#E1F3F6', fg: '#157A8A' },
+  delivered:        { ar: 'تم التوصيل',       en: 'Delivered',         icon: '✅', bg: '#DCEEE3', fg: 'var(--ok)' },
+  cancelled:        { ar: 'ملغي',             en: 'Cancelled',         icon: '❌', bg: '#F5E6F5', fg: '#7B1FA2' }
+};
+const normStatus = s => (s === 'in_transit' ? 'shipped' : (ORDER_STATUS[s] ? s : 'pending'));   /* in_transit = القديم */
+const fmtTs = ts => { try { return new Date(Number(ts)).toLocaleString((window.MR && MR.lang && MR.lang() === 'en') ? 'en-GB' : 'ar-EG', { dateStyle: 'short', timeStyle: 'short' }); } catch (e) { return ''; } };
+function orderHistoryMap(o) {
+  const m = {};
+  const list = o.history ? Object.values(o.history).filter(h => h && h.ts).sort((a, b) => a.ts - b.ts) : [];
+  list.forEach(h => { m[normStatus(h.status)] = h.ts; });
+  if (!m.pending && (o.createdAt || o.id)) m.pending = Number(o.createdAt || o.id);
+  return m;
+}
+function orderItemsHTML(o) {
+  return (o.items || []).map(it => {
+    const bits = [it.size ? 'المقاس: ' + MR.esc(it.size) : '', it.color ? 'اللون: ' + MR.esc(it.color) : ''].filter(Boolean).join(' · ');
+    const p = it.name ? null : findProduct(it.id);
+    const name = it.name || (p && p.name) || 'منتج';
+    const unit = it.price != null ? it.price : (findProduct(it.id) ? findProduct(it.id).price : 0);
+    return `<div style="display:flex;justify-content:space-between;gap:8px;font-size:.84rem;padding:4px 0;">
+      <span>${MR.esc(name)} × ${MR.num(it.qty)}${bits ? `<br><small style="color:var(--ink-soft)">${bits}</small>` : ''}</span>
+      <span style="font-family:var(--ff-mono)">${money(unit * MR.num(it.qty))}</span></div>`;
+  }).join('');
+}
+function orderTotalsHTML(o) {
+  const rows = [];
+  if (o.subtotal != null && (o.discount || o.shipping)) rows.push(['المجموع الفرعي', money(o.subtotal)]);
+  if (o.discount) rows.push([`الخصم${o.coupon && o.coupon.code ? ' (' + MR.esc(o.coupon.code) + ')' : ''}`, '−' + money(o.discount)]);
+  if (o.shipping) rows.push(['الشحن', money(o.shipping)]);
+  return rows.map(r => `<div style="display:flex;justify-content:space-between;font-size:.82rem;color:var(--ink-soft)"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('');
+}
+function orderTimelineHTML(o) {
+  const cur = normStatus(o.status);
+  if (cur === 'cancelled') return '';
+  const idx = ORDER_STAGES.indexOf(cur), times = orderHistoryMap(o);
+  return `<div class="mr-tl">${ORDER_STAGES.map((s, i) => {
+    const st = i < idx ? 'done' : i === idx ? (cur === 'delivered' ? 'done' : 'active') : '';
+    return `<div class="mr-tl-step ${st}"><div class="mr-tl-dot">${i <= idx ? ORDER_STATUS[s].icon : ''}</div>
+      <div class="mr-tl-txt"><b>${ORDER_STATUS[s].ar}</b>${times[s] && i <= idx ? `<small>${fmtTs(times[s])}</small>` : ''}</div></div>`;
+  }).join('')}</div>`;
+}
+function customerOrderCardHTML(o) {
+  const st = normStatus(o.status), meta = ORDER_STATUS[st];
+  const key = MR.jsArg(o._key);
+  const canCancel = st === 'pending';
+  const canReturn = st === 'delivered' && typeof window.mrOpenReturn === 'function';
+  return `
+  <div class="mr-order-card" style="background:var(--paper); padding:16px; border-radius:var(--radius-s); margin-bottom:14px; border:2px solid var(--line); box-shadow:var(--shadow-s);">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px dashed var(--line); padding-bottom:10px;">
+      <strong style="color:var(--denim); font-family:var(--ff-mono);">طلب #${MR.esc(o.id || '')}</strong>
+      <span style="font-size:.75rem; font-weight:700; padding:4px 10px; border-radius:999px; background:${meta.bg}; color:${meta.fg};">${meta.icon} ${meta.ar}</span>
+    </div>
+    <div style="font-size:.88rem; color:var(--ink-soft); line-height:1.8;">
+      <div style="display:flex; justify-content:space-between;"><span>التاريخ:</span> <span style="font-family:var(--ff-mono);">${MR.esc(o.date || 'اليوم')}</span></div>
+    </div>
+    <div style="margin:8px 0;">${orderItemsHTML(o)}${orderTotalsHTML(o)}
+      <div style="display:flex; justify-content:space-between; margin-top:6px;"><span>الإجمالي:</span> <strong style="color:var(--brass); font-family:var(--ff-mono); font-size:1rem;">${money(MR.num(o.total))}</strong></div>
+    </div>
+    ${orderTimelineHTML(o)}
+    ${st === 'cancelled' ? `<div style="font-size:.82rem;color:#7B1FA2;font-weight:700;">${o.cancelledBy === 'customer' ? 'ألغيت الطلب ده' : 'تم إلغاء الطلب'}${o.cancelledAt ? ' — ' + MR.esc(o.cancelledAt) : ''}</div>` : ''}
+    ${o.returnRequest ? `<div style="font-size:.82rem;margin-top:6px;color:#5366DF;font-weight:700;">طلب ${o.returnRequest.type === 'exchange' ? 'استبدال' : 'استرجاع'}: ${MR.esc((window.mrReturnStatusLabel || (x => x))(o.returnRequest.status))}</div>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+      ${canCancel ? `<button onclick="customerCancelOrder(${key})" class="mr-ord-btn mr-ord-danger">إلغاء الطلب</button>` : ''}
+      ${canReturn && !o.returnRequest ? `<button onclick="mrOpenReturn(${key})" class="mr-ord-btn">استبدال / استرجاع</button>` : ''}
+      <button onclick="mrOpenInvoice(${key})" class="mr-ord-btn">🧾 الفاتورة</button>
+      ${typeof window.mrOpenSupport === 'function' ? `<button onclick="mrOpenSupport(${key})" class="mr-ord-btn">💬 دعم</button>` : ''}
+    </div>
+  </div>`;
+}
+
+/* ============ لوحة الأدمن: إحصائيات وكروت الطلبات ============ */
 function updateAdminStats() {
+  const valid = ORDERS.filter(o => normStatus(o.status) !== 'cancelled');
+  const delivered = ORDERS.filter(o => normStatus(o.status) === 'delivered' && !(o.returnRequest && o.returnRequest.status === 'refunded'));
   document.getElementById('statTotal').textContent = ORDERS.length;
-  document.getElementById('statPending').textContent = ORDERS.filter(o=>o.status==='pending').length;
-  document.getElementById('statDelivered').textContent = ORDERS.filter(o=>o.status==='delivered').length;
-  const totalRev = ORDERS.filter(o=>o.status==='delivered').reduce((sum, o) => sum + o.total, 0);
-  document.getElementById('statRevenue').textContent = money(totalRev);
+  document.getElementById('statPending').textContent = ORDERS.filter(o => normStatus(o.status) === 'pending').length;
+  document.getElementById('statDelivered').textContent = ORDERS.filter(o => normStatus(o.status) === 'delivered').length;
+  /* المبيعات المحققة = الطلبات المسلّمة (بعد استبعاد المرتجع). قيمة كل الطلبات الجارية تظهر في التقارير. */
+  document.getElementById('statRevenue').textContent = money(delivered.reduce((s, o) => s + MR.num(o.total), 0));
+  const label = document.querySelector('#statRevenue') && document.querySelector('#statRevenue').previousElementSibling;
+  if (label) label.textContent = 'مبيعات محققة (بعد التسليم)';
+}
+
+function auditOrder(o) {
+  /* مراجعة سريعة: هل الإجمالي = مجموع الأصناف − الخصم + الشحن؟ (لو في تلاعب من الجهاز يظهر هنا) */
+  if (!o.items || o.items.some(it => it.price == null)) return null;
+  const sum = o.items.reduce((s, it) => s + it.price * MR.num(it.qty), 0);
+  const expected = Math.round((sum - MR.num(o.discount) + MR.num(o.shipping)) * 100) / 100;
+  if (Math.abs(expected - MR.num(o.total)) > 0.5) return `الإجمالي المسجّل (${money(o.total)}) مختلف عن المحسوب (${money(expected)}) — راجع الطلب قبل التسليم`;
+  if (o.serverTotal != null && Math.abs(o.serverTotal - MR.num(o.total)) > 0.5) return `تحقق الخادم: الإجمالي الصحيح ${money(o.serverTotal)}`;
+  return null;
 }
 
 function renderAdminOrders() {
   const list = document.getElementById('ordersList');
   const filteredOrders = ORDERS.filter(o => {
-    if (state.adminOrderFilter !== 'all' && o.status !== state.adminOrderFilter) return false;
+    const st = normStatus(o.status);
+    if (state.adminOrderFilter !== 'all' && st !== normStatus(state.adminOrderFilter)) return false;
     if (state.adminOrderSearch) {
       const searchableText = `${o.name || ''} ${o.phone || ''} ${o.id || ''}`.toLowerCase();
       if (!searchableText.includes(state.adminOrderSearch)) return false;
@@ -5615,65 +6171,108 @@ function renderAdminOrders() {
   });
   if(ORDERS.length === 0) { list.innerHTML = `<div class="admin-empty"><strong>لا توجد طلبات</strong></div>`; return; }
   if(filteredOrders.length === 0) { list.innerHTML = `<div class="admin-empty"><strong>لا توجد طلبات مطابقة</strong></div>`; return; }
+  const canOrders = MR.can('orders');
   list.innerHTML = filteredOrders.map(o => {
-    const statusLabel = o.status === 'pending'   ? 'قيد الانتظار ⏳'
-                      : o.status === 'in_transit' ? 'في الطريق 🚚'
-                      : o.status === 'cancelled'  ? 'ملغي من العميل ❌'
-                      :                             'تم التوصيل ✅';
+    const st = normStatus(o.status), meta = ORDER_STATUS[st], key = MR.jsArg(o._key);
+    const waBtn = `<button class="btn-wa" onclick="sendWhatsAppNotification(ORDERS.find(x=>x._key===${key}), ${MR.jsArg(st)})" title="إشعار واتساب">📲 واتساب</button>`;
     let actionsHTML = '';
-    const waIconSVG = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.117.554 4.103 1.523 5.824L.057 23.5l5.846-1.532A11.943 11.943 0 0 0 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.818 9.818 0 0 1-5.006-1.373l-.358-.214-3.718.975.992-3.623-.234-.372A9.795 9.795 0 0 1 2.182 12c0-5.42 4.398-9.818 9.818-9.818s9.818 4.398 9.818 9.818-4.398 9.818-9.818 9.818z"/></svg>`;
-
-    if (o.status === 'pending') {
-      actionsHTML = `
-        <button class="btn-mark" style="background:#5B7FBE;" onclick="changeOrderStatus(${o.id}, 'in_transit')">في الطريق 🚚</button>
-        <button class="btn-mark" onclick="changeOrderStatus(${o.id}, 'delivered')">تم التوصيل ✅</button>
-        <button class="btn-delete" onclick="deleteOrder(${o.id})">حذف 🗑️</button>`;
-    } else if (o.status === 'in_transit') {
-      actionsHTML = `
-        <button class="btn-mark" onclick="changeOrderStatus(${o.id}, 'delivered')">تم التوصيل ✅</button>
-        <button class="btn-undo" onclick="changeOrderStatus(${o.id}, 'pending')">رجوع للانتظار</button>
-        <button class="btn-wa" onclick="sendWhatsAppNotification(ORDERS.find(x=>x.id===${o.id}), 'in_transit')" title="إشعار واتساب - في الطريق">${waIconSVG} واتساب</button>`;
-    } else if (o.status === 'cancelled') {
-      actionsHTML = `
-        <button class="btn-delete" onclick="deleteOrder(${o.id})">حذف نهائي 🗑️</button>`;
-    } else if (o.status === 'delivered') {
-      actionsHTML = `
-        <button class="btn-undo" onclick="changeOrderStatus(${o.id}, 'pending')">رجوع للانتظار</button>
-        <button class="btn-wa" onclick="sendWhatsAppNotification(ORDERS.find(x=>x.id===${o.id}), 'delivered')" title="إشعار واتساب - تم التوصيل">${waIconSVG} واتساب</button>`;
+    if (canOrders) {
+      const next = ORDER_STAGES[ORDER_STAGES.indexOf(st) + 1];
+      const opts = ORDER_STAGES.concat(['cancelled']).map(s => `<option value="${s}" ${s === st ? 'selected' : ''}>${ORDER_STATUS[s].ar}</option>`).join('');
+      if (st === 'cancelled') actionsHTML = `<button class="btn-delete" onclick="deleteOrder(${key})">حذف نهائي 🗑️</button>`;
+      else actionsHTML = `
+        <select class="mr-status-select" onchange="changeOrderStatus(${key}, this.value)" aria-label="حالة الطلب">${opts}</select>
+        ${next ? `<button class="btn-mark" onclick="changeOrderStatus(${key}, ${MR.jsArg(next)})">التالي: ${ORDER_STATUS[next].ar}</button>` : ''}
+        ${waBtn}
+        <button class="btn-delete" onclick="deleteOrder(${key})">حذف 🗑️</button>`;
     }
-    const cancelNote = o.status === 'cancelled'
+    actionsHTML += ` <button class="btn-mark" style="background:#6b6b6b" onclick="mrOpenInvoice(${key})">🧾 فاتورة</button>`;
+    const cancelNote = st === 'cancelled'
       ? `<div style="margin-bottom:12px;padding:8px 12px;background:rgba(123,31,162,.08);border-right:3px solid #7B1FA2;border-radius:4px;font-size:.82rem;color:#7B1FA2;font-weight:700;">
-           ⚠️ ألغى العميل هذا الطلب${o.cancelledAt ? ' في ' + o.cancelledAt : ''}
-         </div>`
-      : '';
+           ⚠️ ${o.cancelledBy === 'customer' ? 'ألغى العميل هذا الطلب' : 'طلب ملغي'}${o.cancelledAt ? ' في ' + MR.esc(o.cancelledAt) : ''}${o.qtyByProduct && !o.stockRestored ? ' — جاري إرجاع المخزون' : (o.stockRestored ? ' — تم إرجاع المخزون ✓' : '')}
+         </div>` : '';
+    const audit = auditOrder(o);
+    const auditNote = audit ? `<div style="margin-bottom:10px;padding:8px 12px;background:#FDECEA;border-right:3px solid #B3261E;border-radius:4px;font-size:.8rem;color:#B3261E;font-weight:700;">⚠️ ${MR.esc(audit)}</div>` : '';
+    const ret = o.returnRequest ? `<div style="margin-bottom:10px;padding:8px 12px;background:#E8F0FB;border-right:3px solid #5366DF;border-radius:4px;font-size:.82rem;font-weight:700;">↩️ طلب ${o.returnRequest.type === 'exchange' ? 'استبدال' : 'استرجاع'} (${MR.esc((window.mrReturnStatusLabel || (x => x))(o.returnRequest.status))}) — ${MR.esc(o.returnRequest.reason || '')}
+        ${MR.can('support') && typeof window.mrReviewReturn === 'function' ? `<span style="display:block;margin-top:6px;">${['approved','rejected','refunded'].map(a => `<button class="btn-mark" style="padding:3px 10px;font-size:.75rem" onclick="mrReviewReturn(${key}, ${MR.jsArg(a)})">${(window.mrReturnStatusLabel||(x=>x))(a)}</button>`).join(' ')}</span>` : ''}</div>` : '';
     return `
     <div class="order-card">
       <div class="order-card-head">
-        <div><span class="order-num">#${o.id}</span><span class="order-date">${o.date}</span></div>
-        <div class="order-status ${o.status}">${statusLabel}</div>
+        <div><span class="order-num">#${MR.esc(o.id)}</span><span class="order-date">${MR.esc(o.date)}</span></div>
+        <div class="order-status ${MR.esc(st)}" style="background:${meta.bg};color:${meta.fg};">${meta.icon} ${meta.ar}</div>
       </div>
-      ${cancelNote}
+      ${cancelNote}${auditNote}${ret}
       <div class="order-cust">
-        <div><span>الاسم</span>${o.name}</div>
-        <div><span>الهاتف</span>${o.phone}</div>
-        <div><span>المحافظة</span>${o.city}</div>
-        <div><span>العنوان</span>${o.address}</div>
+        <div><span>الاسم</span>${MR.esc(o.name)}</div>
+        <div><span>الهاتف</span>${MR.esc(o.phone)}</div>
+        <div><span>المحافظة</span>${MR.esc(o.city)}</div>
+        <div><span>العنوان</span>${MR.esc(o.address)}</div>
       </div>
-      <div class="order-total-row"><span>الإجمالي</span><span>${money(o.total)}</span></div>
+      <div style="margin:10px 0;border-top:1px dashed var(--line);padding-top:8px;">${orderItemsHTML(o)}${orderTotalsHTML(o)}</div>
+      <div class="order-total-row"><span>الإجمالي</span><span>${money(MR.num(o.total))}</span></div>
       <div class="order-actions">${actionsHTML}</div>
     </div>`;
   }).join('');
 }
 
-async function changeOrderStatus(id, status) {
-  const order = ORDERS.find(o => o.id === id);
-  ORDERS = ORDERS.map(o => o.id === id ? {...o, status} : o);
-  saveDataStore('orders', ORDERS_STORAGE_KEY, ORDERS);
+/* إرجاع المخزون لما الطلب يتلغي: بـ transaction ذرية + "حجز" علشان ميتكررش */
+async function restoreStockForOrder(order) {
+  if (!order || order.stockRestored || !order.qtyByProduct) return;      /* الطلبات القديمة (قبل النظام ده) مش بنرجّع مخزونها تلقائياً */
+  if (!MR.can('inventory') || !useFirebase) return;
+  const db = firebase.database();
+  const claim = await db.ref('orders/' + order._key + '/stockRestored').transaction(c => c ? undefined : true);
+  if (!claim.committed) return;
+  try {
+    for (const pid of Object.keys(order.qtyByProduct)) {
+      const q = order.qtyByProduct[pid];
+      const t = await db.ref('inventory/' + pid + '/total').transaction(c => (typeof c === 'number' ? c + q : c));
+      const vm = (order.qtyByVariant && order.qtyByVariant[pid]) || {};
+      for (const vk of Object.keys(vm)) await db.ref(`inventory/${pid}/v/${vk}`).transaction(c => (typeof c === 'number' ? c + vm[vk] : c));
+      const lk = db.ref().push().key;
+      await db.ref('inventoryLog/' + lk).set({ ts: Date.now(), pid, delta: q, after: t.snapshot.val(), reason: 'order-cancelled', orderKey: order._key, by: MR.auth.email || null });
+    }
+    ORDERS = ORDERS.map(o => o._key === order._key ? { ...o, stockRestored: true } : o);
+    renderAdminOrders();
+  } catch (e) {
+    console.warn('restoreStock failed, releasing claim', e);
+    try { await db.ref('orders/' + order._key + '/stockRestored').set(null); } catch (e2) {}
+  }
+}
+let _restoreRunning = false;
+async function autoRestoreCancelledStock() {
+  if (_restoreRunning || !MR.can('inventory')) return;
+  _restoreRunning = true;
+  try {
+    for (const o of ORDERS.filter(x => normStatus(x.status) === 'cancelled' && x.qtyByProduct && !x.stockRestored)) await restoreStockForOrder(o);
+  } finally { _restoreRunning = false; }
+}
+
+async function changeOrderStatus(orderKey, status) {
+  const order = ORDERS.find(o => o._key === orderKey);
+  if (!order) return;
+  if (!MR.can('orders')) { showToast('مش مسموح لحسابك بتغيير حالة الطلبات', 'err'); return; }
+  if (!ORDER_STATUS[status]) return;
+  if (normStatus(order.status) === status) return;
+  if (normStatus(order.status) === 'cancelled') { showToast('الطلب الملغي مينفعش يتفعّل تاني — اطلب من العميل طلب جديد', 'err'); renderAdminOrders(); return; }
+  if (status === 'cancelled' && !await showConfirm('إلغاء الطلب', 'هيتم إلغاء الطلب وإرجاع الكمية للمخزون. متأكد؟')) { renderAdminOrders(); return; }
+  const ts = Date.now(), hk = firebase.database().ref().push().key;
+  const updates = {
+    ['orders/' + orderKey + '/status']: status,
+    ['orders/' + orderKey + '/updatedAt']: ts,
+    ['orders/' + orderKey + '/updatedBy']: MR.auth.email || null,
+    ['orders/' + orderKey + '/history/' + hk]: { status, ts, by: MR.auth.email || null }
+  };
+  const wr = await mrWrite(() => dbMultiUpdate(updates, 'orderStatus'), 'orderStatus');
+  if (!wr.ok && !wr.pending) return;
+  MR.activity('order.status', '#' + order.id, { from: normStatus(order.status), to: status });
+  if (window.MRC) { if (status === 'delivered') MRC.onDelivered(order); if (status === 'cancelled') MRC.onCancelled(order); }
+  ORDERS = ORDERS.map(o => o._key === orderKey ? {...o, status, updatedAt: ts, history: { ...(o.history || {}), [hk]: { status, ts, by: MR.auth.email || null } }, ...(status === 'cancelled' ? { cancelledBy: 'admin', cancelledAt: new Date().toLocaleString('ar-EG') } : {}) } : o);
+  if (status === 'cancelled') { dbUpdateRecord('orders', order, { cancelledBy: 'admin', cancelledAt: new Date().toLocaleString('ar-EG'), cancelledTs: ts }).catch(() => {}); restoreStockForOrder(ORDERS.find(o => o._key === orderKey)); }
   renderAdminOrders(); updateAdminStats();
   showToast('تم تحديث حالة الطلب ✓');
 
-  /* إرسال إشعار واتساب أوتوماتيك للعميل */
-  if (order && order.phone) {
+  /* إرسال إشعار واتساب للعميل في المراحل المهمة */
+  if (order && order.phone && ['shipped', 'out_for_delivery', 'delivered'].includes(status)) {
     sendWhatsAppNotification(order, status);
   }
 }
@@ -5681,12 +6280,15 @@ async function changeOrderStatus(id, status) {
 function sendWhatsAppNotification(order, status) {
   let msg = '';
 
-  if (status === 'in_transit') {
+  status = normStatus(status);
+  if (status === 'shipped' || status === 'out_for_delivery') {
     msg = `أهلاً ${order.name || 'عزيزنا'} 👋\n\nطلبك رقم #${order.id} من MR Store في طريقه إليك الآن 🚚\n\nتفاصيل طلبك:\n`;
     if (order.items && order.items.length > 0) {
       order.items.forEach(item => {
         const prod = findProduct(item.id);
-        if (prod) msg += `• ${prod.name} × ${item.qty}\n`;
+        const nm = item.name || (prod && prod.name);
+        const vv = [item.size ? 'المقاس ' + item.size : '', item.color ? 'اللون ' + item.color : ''].filter(Boolean).join('، ');
+        if (nm) msg += `• ${nm}${vv ? ' (' + vv + ')' : ''} × ${item.qty}\n`;
       });
     }
     msg += `\nالإجمالي: ${order.total} ج.م\nالعنوان: ${order.address}، ${order.city}\n\nمتوقع يوصلك قريباً إن شاء الله 🙏\nشكراً لتسوقك معنا ❤️ — MR Store`;
@@ -5706,23 +6308,33 @@ function sendWhatsAppNotification(order, status) {
   window.open(url, '_blank', 'noopener');
 }
 
-async function deleteOrder(id) {
+async function deleteOrder(orderKey) {
   if(!await showConfirm('حذف الطلب', 'هل أنت متأكد من حذف هذا الطلب نهائياً؟ الإجراء ده مش قابل للرجوع.')) return;
-  ORDERS = ORDERS.filter(o => o.id !== id);
-  await saveDataStore('orders', ORDERS_STORAGE_KEY, ORDERS);
+  const rec = ORDERS.find(o => o._key === orderKey); if (!rec) return;
+  if (!MR.can('orders')) { showToast('مش مسموح لحسابك بحذف الطلبات', 'err'); return; }
+  const wr = await mrWrite(() => dbRemoveRecord('orders', rec), 'deleteOrder');
+  if (!wr.ok && !wr.pending) return;
+  MR.activity('order.delete', '#' + rec.id, {});
+  ORDERS = ORDERS.filter(o => o._key !== orderKey);
   renderAdminOrders(); updateAdminStats();
   showToast('تم حذف الطلب بنجاح ✓');
 }
 
 document.getElementById('addCouponForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const code = document.getElementById('newCouponCode').value.trim().toUpperCase();
+  const code = document.getElementById('newCouponCode').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   const discount = Number(document.getElementById('newCouponDisc').value);
+  if (!code) { showToast('اكتب كود بحروف إنجليزي/أرقام فقط ✕', 'err'); return; }
+  if (!(discount > 0 && discount <= 100)) { showToast('نسبة الخصم لازم تكون بين 1 و 100 ✕', 'err'); return; }
+  if (COUPONS.some(c => c.code === code)) { showToast('الكود ده موجود بالفعل ✕', 'err'); return; }
   const maxUsesRaw = document.getElementById('newCouponMaxUses').value;
   const maxUsesPerUser = maxUsesRaw ? Number(maxUsesRaw) : null; // null = unlimited
   const expiry = document.getElementById('newCouponExpiry').value || null;
-  COUPONS.push({id: Date.now(), code, discount, maxUsesPerUser, expiry});
-  await saveDataStore('coupons', COUPONS_STORAGE_KEY, COUPONS);
+  const newCoupon = { id: Date.now(), code, discount, maxUsesPerUser, expiry, _key: code };
+  const cw = await mrWrite(() => dbSetRecord('coupons', newCoupon), 'addCoupon');
+  if (!cw.ok && !cw.pending) return;
+  MR.activity('coupon.add', code, { discount });
+  COUPONS.push(newCoupon);
   document.getElementById('addCouponForm').reset();
   renderAdminCoupons();
   showToast('تمت إضافة الكوبون بنجاح ✓');
@@ -5747,20 +6359,23 @@ function renderAdminCoupons() {
       : `<span style="color:var(--ok); font-weight:bold;">نشط ✓</span>`;
     return `
     <tr style="${expired ? 'opacity:0.55;' : ''}">
-      <td style="font-family:var(--ff-mono); font-weight:bold;">${c.code}</td>
+      <td style="font-family:var(--ff-mono); font-weight:bold;">${MR.esc(c.code)}</td>
       <td>${c.discount}%</td>
       <td style="font-family:var(--ff-mono); font-size:.8rem;">${maxUsesText}</td>
       <td style="font-family:var(--ff-mono); font-size:.8rem;">${expiryText}</td>
       <td>${statusCell}</td>
-      <td><button style="color:var(--stamp); font-weight:bold;" onclick="deleteCoupon(${c.id})">حذف</button></td>
+      <td><button style="color:var(--stamp); font-weight:bold;" onclick="deleteCoupon(${MR.jsArg(c._key)})">حذف</button></td>
     </tr>`;
   }).join('');
 }
 
-async function deleteCoupon(id) {
+async function deleteCoupon(key) {
   if(!await showConfirm('حذف الكوبون', 'هل تريد حذف هذا الكوبون نهائياً؟')) return;
-  COUPONS = COUPONS.filter(c => c.id !== id);
-  await saveDataStore('coupons', COUPONS_STORAGE_KEY, COUPONS);
+  const rec = COUPONS.find(c => c._key === key); if (!rec) return;
+  const cw = await mrWrite(() => dbRemoveRecord('coupons', rec), 'deleteCoupon');
+  if (!cw.ok && !cw.pending) return;
+  MR.activity('coupon.delete', rec.code, {});
+  COUPONS = COUPONS.filter(c => c._key !== key);
   renderAdminCoupons();
   showToast('تم حذف الكوبون ✓');
 }
@@ -5774,14 +6389,14 @@ function renderAdminReviews() {
     const isOwner = OWNER_EMAILS.includes((r.userEmail||'').toLowerCase());
     return `
     <tr>
-      <td>${p ? p.name : '<span style="color:var(--stamp);">منتج محذوف</span>'}</td>
+      <td>${p ? MR.esc(p.name) : '<span style="color:var(--stamp);">منتج محذوف</span>'}</td>
       <td style="display:flex;align-items:center;gap:8px;">
         ${avatarHTML(revUser, 28)}
-        <span>${r.userName}${isOwner ? ' ★' : ''}</span>
+        <span>${MR.esc(r.userName)}${isOwner ? ' ★' : ''}</span>
       </td>
       <td>${'⭐'.repeat(r.rating)}</td>
-      <td>${r.text}</td>
-      <td><button style="color:var(--stamp); font-weight:bold;" onclick="deleteReview(${r.id})">حذف</button></td>
+      <td>${MR.esc(r.text)}</td>
+      <td><button style="color:var(--stamp); font-weight:bold;" onclick="deleteReview(${MR.num(r.id)})">حذف</button></td>
     </tr>
     `;
   }).join('');
@@ -5789,8 +6404,10 @@ function renderAdminReviews() {
 
 async function deleteReview(id) {
   if(!await showConfirm('حذف التقييم', 'هل تريد حذف هذا التقييم نهائياً؟')) return;
+  const rec = REVIEWS.find(r => r.id === id); if (!rec) return;
+  const wr = await mrWrite(() => dbRemoveRecord('reviews', rec), 'deleteReview');
+  if (!wr.ok && !wr.pending) return;
   REVIEWS = REVIEWS.filter(r => r.id !== id);
-  await saveDataStore('reviews', REVIEWS_STORAGE_KEY, REVIEWS);
   renderAdminReviews();
   showToast('تم حذف التقييم ✓');
 }
@@ -5871,15 +6488,15 @@ function openProductDetail(productId) {
 
   /* Main image */
   const mainImg = document.getElementById('pdMainImg');
-  mainImg.src = p.img;
+  mainImg.src = MR.safeUrl(p.img);
   mainImg.alt = p.name;
 
   /* Thumbnails */
   const allImages = [p.img, ...(p.images || [])];
   const thumbsEl = document.getElementById('pdThumbs');
   thumbsEl.innerHTML = allImages.map((src, i) => `
-    <div class="pd-thumb ${i===0?'active':''}" onclick="pdSwitchImage('${src}', this)">
-      <img src="${src}" alt="${p.name}" loading="lazy" decoding="async">
+    <div class="pd-thumb ${i===0?'active':''}" data-src="${MR.esc(MR.safeUrl(src))}" onclick="pdSwitchImage(this.dataset.src, this)">
+      <img src="${MR.esc(MR.safeUrl(src))}" alt="${MR.esc(p.name)}" loading="lazy" decoding="async">
     </div>`).join('');
 
   /* Badge */
@@ -5925,9 +6542,9 @@ function openProductDetail(productId) {
     colorsSection.style.display = '';
     colorsEl.innerHTML = p.colors.map((c, i) => `
       <span class="pd-color-dot ${i===0?'active':''}"
-        style="background:${c.hex};"
-        title="${c.name}"
-        onclick="pdSelectColor('${c.name}', this)">
+        style="background:${MR.hex(c.hex)};"
+        title="${MR.esc(c.name)}" data-color="${MR.esc(c.name)}"
+        onclick="pdSelectColor(this.dataset.color, this)">
       </span>`).join('');
     document.getElementById('pdSelectedColorName').textContent = p.colors[0].name;
   } else {
@@ -5940,7 +6557,7 @@ function openProductDetail(productId) {
   if (p.sizes && p.sizes.length > 0) {
     sizesSection.style.display = '';
     sizesEl.innerHTML = p.sizes.map((s, i) => `
-      <button class="pd-size-btn ${i===0?'active':''}" onclick="pdSelectSize('${s}', this)">${s}</button>`
+      <button class="pd-size-btn ${i===0?'active':''}" data-size="${MR.esc(s)}" onclick="pdSelectSize(this.dataset.size, this)">${MR.esc(s)}</button>`
     ).join('');
     document.getElementById('pdSelectedSizeName').textContent = p.sizes[0];
   } else {
@@ -5956,6 +6573,8 @@ function openProductDetail(productId) {
     addBtn.disabled = true;
     addBtn.textContent = p.active === false ? 'المنتج غير متاح ⏸️' : 'نفذت الكمية 😔';
   }
+  refreshProductDetailStock();
+  if (window.MRC) MRC.onProductOpen(p);
 
   /* Like */
   _updatePdLikeBtn(productId);
@@ -5973,7 +6592,7 @@ function openProductDetail(productId) {
   detailsGrid.innerHTML = details.map(d => `
     <div class="pd-detail-item">
       <div class="pd-detail-label">${d.label}</div>
-      <div class="pd-detail-value">${d.val}</div>
+      <div class="pd-detail-value">${MR.esc(d.val)}</div>
     </div>`).join('') || '<p style="color:var(--ink-soft);font-size:.88rem;">لا توجد تفاصيل إضافية.</p>';
 
   /* Reviews */
@@ -5993,13 +6612,13 @@ function openProductDetail(productId) {
             ${avatarHTML(revUser, 34)}
             <div>
               <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
-                <span class="pd-review-author">${r.userName}</span>${ownerTag}
+                <span class="pd-review-author">${MR.esc(r.userName)}</span>${ownerTag}
               </div>
               <span class="pd-review-stars" style="font-size:.78rem;">${'⭐'.repeat(r.rating)}</span>
             </div>
           </div>
         </div>
-        <p class="pd-review-text" style="margin-top:8px;">${r.text}</p>
+        <p class="pd-review-text" style="margin-top:8px;">${MR.esc(r.text)}</p>
       </div>`;
     }).join('');
   }
@@ -6030,11 +6649,28 @@ function pdSwitchImage(src, thumbEl) {
   if (thumbEl) thumbEl.classList.add('active');
 }
 
+/* المتاح فعلياً للاختيار الحالي (مقاس+لون) */
+function refreshProductDetailStock() {
+  const p = findProduct(window._pdProductId); if (!p) return;
+  const avail = Math.min(stockOf(p, window._pdSelectedSize, window._pdSelectedColor), stockOf(p));
+  const stockEl = document.getElementById('pdStockBadge');
+  const addBtn = document.getElementById('pdAddBtn');
+  if (p.active === false) { stockEl.innerHTML = `<span class="pd-stock out">غير متاح حالياً</span>`; return; }
+  if (avail > 0) {
+    stockEl.innerHTML = `<span class="pd-stock in">متوفر — ${MR.num(avail)} قطعة</span>`;
+    if (addBtn) { addBtn.disabled = false; addBtn.textContent = 'أضف للعربة 🛍️'; }
+  } else {
+    stockEl.innerHTML = `<span class="pd-stock out">نفذت الكمية${hasVariantStock(p) ? ' من الاختيار ده' : ''}</span>`;
+    if (addBtn) { addBtn.disabled = true; addBtn.textContent = 'نفذت الكمية 😔'; }
+  }
+}
+
 function pdSelectSize(size, btn) {
   window._pdSelectedSize = size;
   document.querySelectorAll('.pd-size-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   document.getElementById('pdSelectedSizeName').textContent = size;
+  refreshProductDetailStock();
 }
 
 function pdSelectColor(colorName, dot) {
@@ -6042,6 +6678,7 @@ function pdSelectColor(colorName, dot) {
   document.querySelectorAll('.pd-color-dot').forEach(d => d.classList.remove('active'));
   dot.classList.add('active');
   document.getElementById('pdSelectedColorName').textContent = colorName;
+  refreshProductDetailStock();
 }
 
 function switchPdTab(btn, tabId) {
@@ -6055,7 +6692,8 @@ function switchPdTab(btn, tabId) {
 async function pdAddToCart() {
   if (!window._pdProductId) return;
   const btn = document.getElementById('pdAddBtn');
-  await addToCart(window._pdProductId, btn);
+  /* بنقرأ الاختيار الحالي من صفحة المنتج (المقاس واللون) */
+  await addToCart(window._pdProductId, btn, { size: window._pdSelectedSize || null, color: window._pdSelectedColor || null });
 }
 
 async function pdToggleLike() {
@@ -6224,13 +6862,15 @@ const observer = new IntersectionObserver(entries => {
 function emailToKey(email) {
   return email.replace(/\./g, '_').replace(/@/g, '__at__');
 }
+/* مفتاح عقد بيانات المستخدم: uid لو Firebase Auth شغال، وإلا الإيميل (وضع الانتقال) */
+function userNodeKey(email) { return MR.userKey(email); }
 
 async function loadUserProfile(email) {
-  const key = emailToKey(email);
+  const key = userNodeKey(email);
   if (useFirebase) {
     try {
-      const snap = await firebase.database().ref('userProfiles/' + key).once('value');
-      if (snap.exists()) return snap.val();
+      const prof = await MR.profile.load(email);
+      if (prof) return prof;
     } catch(e) {}
   }
   // fallback: localStorage
@@ -6242,7 +6882,7 @@ async function loadUserProfile(email) {
 }
 
 function saveUserProfile(email, profileData) {
-  const key = emailToKey(email);
+  const key = userNodeKey(email);
   /* حفظ فوري في localStorage */
   localStorage.setItem('mrstore_profile_' + key, JSON.stringify(profileData));
   if (useFirebase) {
@@ -6262,36 +6902,43 @@ function saveUserProfile(email, profileData) {
   return Promise.resolve();
 }
 
-async function loadTakenNames() {
+const nameKey = n => String(n || '').toLowerCase().trim().replace(/[.$#\[\]\/]/g, '_').slice(0, 60);
+async function claimUsername(oldName, newName, email) {
+  const owner = MR.auth.uid || email;
+  const kNew = nameKey(newName), kOld = nameKey(oldName);
+  if (!kNew) return false;
   if (useFirebase) {
     try {
-      const snap = await firebase.database().ref('takenNames').once('value');
-      if (snap.exists()) return snap.val();
-    } catch(e) {}
+      const db = firebase.database();
+      const r = await MR.withTimeout(db.ref('takenNames/' + kNew).transaction(cur => (cur == null || cur === owner || cur === email) ? owner : undefined), 10000, 'claimName');
+      if (!r.committed) return false;
+      if (kOld && kOld !== kNew) {
+        db.ref('takenNames/' + kOld).transaction(cur => (cur === owner || cur === email) ? null : undefined).catch(() => {});
+      }
+    } catch (e) {
+      if (e && /PERMISSION_DENIED/i.test(String(e.code || e.message))) { showToast('مش مسموح بتغيير الاسم دلوقتي — سجّل دخول تاني', 'err'); return false; }
+      showToast('تعذر حجز الاسم — تأكد من الاتصال', 'err'); return false;
+    }
   }
-  try {
-    const s = localStorage.getItem(TAKEN_NAMES_KEY);
-    if (s) return JSON.parse(s);
-  } catch(e) {}
-  return {};
-}
-
-function saveTakenNames(takenNames) {
-  /* حفظ فوري */
-  localStorage.setItem(TAKEN_NAMES_KEY, JSON.stringify(takenNames));
-  /* Firebase في الخلفية */
-  if (useFirebase) {
-    firebase.database().ref('takenNames').set(takenNames)
-      .catch(e => console.warn('takenNames save failed:', e));
-  }
-  return Promise.resolve();
+  try { const m = JSON.parse(localStorage.getItem(TAKEN_NAMES_KEY) || '{}'); delete m[kOld]; m[kNew] = owner; localStorage.setItem(TAKEN_NAMES_KEY, JSON.stringify(m)); } catch (e) {}
+  return true;
 }
 
 async function handleCredentialResponse(response) {
   try {
-    const payload = JSON.parse(atob(response.credential.split('.')[1]));
-    const email = payload.email;
-    const isAdminEmail = ADMIN_ALLOWED_EMAILS.includes(email);
+    /* payload للعرض فقط (الاسم/الإيميل في وضع الانتقال). الهوية الحقيقية = Firebase Auth. */
+    const payload = MR.decodeJwt(response.credential);
+    const fbUser = await MR.auth.signInWithGoogleIdToken(response.credential);
+    if (!fbUser && MR.config.requireFirebaseAuth) {
+      showToast('تعذر تسجيل الدخول الآمن. تأكد من الاتصال وحاول تاني.', 'err');
+      return;
+    }
+    const email = (fbUser && fbUser.email) || payload.email;
+    const isAdminEmail = MR.isAdmin();
+    if (!fbUser && MR.config.ownerEmails.includes(String(payload.email).toLowerCase())) {
+      console.warn('MR: Firebase Auth لم يكتمل — لن تُفتح لوحة الإدارة. راجع firebase/README_FIREBASE_AR.md (إضافة Client ID).');
+      showToast('لوحة الإدارة محتاجة تفعيل Firebase Authentication (راجع الدليل)', 'info');
+    }
 
     // جلب بروفايل المستخدم من Firebase/localStorage
     const savedProfile = await loadUserProfile(email);
@@ -6307,7 +6954,6 @@ async function handleCredentialResponse(response) {
     const savedCart = await loadCartFromFirebase(email);
 
     if (isAdminEmail) {
-      localStorage.setItem(ADMIN_EMAIL_KEY, email);
       setUserData({
         name: savedName,
         email: email,
@@ -6360,7 +7006,7 @@ async function handleCredentialResponse(response) {
         }
       }
     }
-  } catch (e) { console.error("Error decoding Google response", e); }
+  } catch (e) { console.error("Error decoding Google response", e); showToast('حدث خطأ في تسجيل الدخول بجوجل.', 'err'); }
 }
 
 /* ============ USERNAME CUSTOMIZATION ============ */
@@ -6430,30 +7076,18 @@ document.getElementById('editUsernameForm').addEventListener('submit', async e =
     return;
   }
 
-  const normalizedNew = newName.toLowerCase();
-  const normalizedOld = user.name ? user.name.toLowerCase() : '';
-
-  // جلب الأسماء المحجوزة من Firebase
   const submitBtn = document.getElementById('editUsernameSubmitBtn');
   submitBtn.disabled = true;
   submitBtn.textContent = 'جاري التحقق...';
 
-  const takenNames = await loadTakenNames();
-
-  // التحقق من تفرد الاسم
-  if (normalizedNew !== normalizedOld && takenNames[normalizedNew] && takenNames[normalizedNew] !== user.email) {
+  // حجز الاسم بعملية ذرية (تفرد مضمون حتى لو اتنين حاولوا في نفس اللحظة)
+  const claimed = await claimUsername(user.name, newName, user.email);
+  if (!claimed) {
     showToast('الاسم ده محجوز، جرّب اسم تاني ✗');
     submitBtn.disabled = false;
     submitBtn.textContent = 'حفظ الاسم';
     return;
   }
-
-  // تحرير الاسم القديم وحجز الجديد
-  if (normalizedOld && takenNames[normalizedOld] === user.email) {
-    delete takenNames[normalizedOld];
-  }
-  takenNames[normalizedNew] = user.email;
-  await saveTakenNames(takenNames);
 
   // حفظ البروفايل في Firebase
   const nameLastChanged = new Date().toISOString();
@@ -6630,6 +7264,27 @@ function toggleDarkMode() {
   if (isDark) document.documentElement.setAttribute('data-theme', 'dark');
 })();
 
+/* لما حالة الدخول/الصلاحية تتغير (أو تتستعاد بعد فتح التطبيق) نحدّث الواجهة */
+function mrAfterAuth(info) {
+  const u = getUserData();
+  if (!info || !info.uid || !u || !u.email) return;
+  loadCartFromFirebase(u.email).then(c => { if (c && c.length && !state.cart.length) { state.cart = c; sanitizeCart(); renderCart(); } });
+  loadUserPictureFromFirebase(u.email).then(() => _renderHeaderAvatar(getUserData()));
+  attachUserProfileListener();
+}
+MR.on('lang:changed', () => {
+  try { renderProducts(); renderCart(); if (window.MRC) { MRC.renderHomeRows(); MRC.renderCheckoutExtras(); } if (isAdminAuthed()) { renderAdminOrders(); updateAdminStats(); } } catch (e) { console.warn(e); }
+});
+MR.on('auth:changed', info => {
+  try {
+    updateAdminNavVisibility();
+    if (PRODUCTS && PRODUCTS.length) renderProducts();
+    if (location.hash === '#admin') handleRoute();
+    if (typeof refreshOrdersListener === 'function') refreshOrdersListener();
+    if (typeof mrAfterAuth === 'function') mrAfterAuth(info);
+  } catch (e) { console.error('auth:changed handler', e); }
+});
+
 document.addEventListener('DOMContentLoaded', async () => {
   /* 1. تطبيق الثيم فوراً */
   applyDarkMode(document.documentElement.getAttribute('data-theme') === 'dark');
@@ -6744,49 +7399,49 @@ function _srCardHTML(r) {
   const isMyReview  = currentUser && currentUser.email && r.userEmail === currentUser.email;
   const ownerTag    = isOwner ? `<span class="sr-owner-tag">Owner</span>` : '';
   const adminDel    = isAdminAuthed() && !isMyReview
-    ? `<button class="sr-delete-btn" onclick="deleteSiteReview('${r.id}')" title="حذف (أدمن)">✕</button>` : '';
+    ? `<button class="sr-delete-btn" onclick="deleteSiteReview(${MR.jsArg(r.id)})" title="حذف (أدمن)">✕</button>` : '';
   const date        = r.date ? new Date(r.date).toLocaleDateString('ar-EG', { year:'numeric', month:'long', day:'numeric' }) : '';
   const stars       = '★'.repeat(r.rating) + '☆'.repeat(5 - r.rating);
   const editedNote  = r.editedAt ? `<span style="font-size:.65rem;color:var(--ink-soft);font-family:var(--ff-mono);margin-right:6px;opacity:.7;">• تم التعديل</span>` : '';
 
   const userActions = isMyReview ? `
     <div class="sr-user-actions">
-      <button class="sr-action-btn sr-action-edit" onclick="openSrEdit('${r.id}')">
+      <button class="sr-action-btn sr-action-edit" onclick="openSrEdit(${MR.jsArg(r.id)})">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
         تعديل
       </button>
-      <button class="sr-action-btn sr-action-del" onclick="deleteMySiteReview('${r.id}')">
+      <button class="sr-action-btn sr-action-del" onclick="deleteMySiteReview(${MR.jsArg(r.id)})">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
         حذف تعليقي
       </button>
     </div>
-    <div class="sr-edit-form" id="srEditForm-${r.id}">
+    <div class="sr-edit-form" id="srEditForm-${MR.esc(r.id)}">
       <span class="sr-edit-label">تعديل تقييمك</span>
-      <div class="sr-edit-picker" id="srEditPicker-${r.id}">
+      <div class="sr-edit-picker" id="srEditPicker-${MR.esc(r.id)}">
         <span class="sr-pick-star" data-val="1">★</span>
         <span class="sr-pick-star" data-val="2">★</span>
         <span class="sr-pick-star" data-val="3">★</span>
         <span class="sr-pick-star" data-val="4">★</span>
         <span class="sr-pick-star" data-val="5">★</span>
       </div>
-      <textarea class="sr-edit-textarea" id="srEditText-${r.id}" maxlength="400" placeholder="عدّل تعليقك...">${r.text}</textarea>
+      <textarea class="sr-edit-textarea" id="srEditText-${MR.esc(r.id)}" maxlength="400" placeholder="عدّل تعليقك...">${MR.esc(r.text)}</textarea>
       <div class="sr-edit-actions">
-        <button class="btn btn-primary btn-sm" onclick="saveSrEdit('${r.id}', ${r.rating})">حفظ التعديل</button>
-        <button class="btn btn-outline btn-sm" onclick="closeSrEdit('${r.id}')">إلغاء</button>
+        <button class="btn btn-primary btn-sm" onclick="saveSrEdit(${MR.jsArg(r.id)}, ${MR.num(r.rating)})">حفظ التعديل</button>
+        <button class="btn btn-outline btn-sm" onclick="closeSrEdit(${MR.jsArg(r.id)})">إلغاء</button>
       </div>
     </div>` : '';
 
   return `
-  <div class="sr-card" id="srCard-${r.id}">
+  <div class="sr-card" id="srCard-${MR.esc(r.id)}">
     <div class="sr-card-header">
       ${avatarHTML(user, 42)}
       <div class="sr-card-meta">
-        <div class="sr-card-name">${r.userName} ${ownerTag} ${adminDel}</div>
+        <div class="sr-card-name">${MR.esc(r.userName)} ${ownerTag} ${adminDel}</div>
         <div class="sr-card-date">${date}${editedNote}</div>
       </div>
     </div>
-    <div class="sr-card-stars" id="srStars-${r.id}">${stars}</div>
-    <div class="sr-card-text" id="srText-${r.id}">${r.text}</div>
+    <div class="sr-card-stars" id="srStars-${MR.esc(r.id)}">${stars}</div>
+    <div class="sr-card-text" id="srText-${MR.num(r.id)}">${MR.esc(r.text)}</div>
     ${userActions}
   </div>`;
 }
@@ -7022,10 +7677,10 @@ function renderRecentlyViewed() {
       const p = findProduct(id);
       if (!p) return '';
       return `
-      <div class="rv-card" onclick="openProductDetail(${p.id})" title="${p.name}">
-        <img class="rv-card-img" src="${p.img}" alt="${p.name}" loading="lazy" decoding="async">
+      <div class="rv-card" onclick="openProductDetail(${MR.num(p.id)})" title="${MR.esc(p.name)}">
+        <img class="rv-card-img" src="${MR.esc(MR.safeUrl(p.img))}" alt="${MR.esc(p.name)}" loading="lazy" decoding="async">
         <div class="rv-card-info">
-          <div class="rv-card-name">${p.name}</div>
+          <div class="rv-card-name">${MR.esc(p.name)}</div>
           <div class="rv-card-price">${money(p.price)}</div>
         </div>
       </div>`;
@@ -7361,6 +8016,7 @@ function _setupGoogleButtons() {
     };
     Object.entries(labels).forEach(([id,value])=>{const element=document.getElementById(id);if(element)element.textContent=value});
     localStorage.setItem('mrstore_language',language);
+    if (window.MR && MR.i18n) MR.i18n.setLang(language);
   }
   if(languageSelect){languageSelect.value=storedLanguage;applyLanguage(storedLanguage);languageSelect.addEventListener('change',()=>applyLanguage(languageSelect.value));}
 
@@ -7373,5 +8029,7 @@ function _setupGoogleButtons() {
 })();
 </script>
 
+<script src="mr-admin.js"></script>
+<script src="mr-customer.js"></script>
 </body>
 </html>

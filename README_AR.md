@@ -1,3 +1,11 @@
+# MR Store 2.0 — ابدأ من هنا
+
+تم تنفيذ خطة التطوير والإصلاح (الأمان، حفظ الطلب، المقاس واللون، المخزون، الإدارة، الشحن، النقاط، الإنجليزية…).
+**اقرأ أولاً:** [`firebase/README_FIREBASE_AR.md`](firebase/README_FIREBASE_AR.md) — ترتيب التفعيل خطوة بخطوة (لازم تفعّل Firebase Authentication وتضيف الـ Client ID قبل أي حاجة).
+ملخص التغييرات: [`CHANGELOG_AR.md`](CHANGELOG_AR.md) • الاختبارات: [`tests/README_TESTS_AR.md`](tests/README_TESTS_AR.md)
+
+---
+
 # تحديث التصميم الزجاجي
 
 هذا الإصدار يتضمن إعادة تصميم واجهة MR Store بالكامل بطابع Glassmorphism، مع الحفاظ على تسجيل الدخول وقسم الأدمن. عند تحديث مستودع GitHub، ارفع المشروع كاملاً أو استبدل الملفات الموجودة في الأرشيف، خصوصاً `www/index.html` و`www/login.html` و`www/glass-redesign.css` و`capacitor.config.json`. خطوات البناء موجودة في [DESIGN_UPDATE_AR.md](DESIGN_UPDATE_AR.md).

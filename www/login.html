@@ -12,6 +12,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Jomhuria&family=Tajawal:wght@300;400;500;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+<script src="mr-core.js"></script>
+<script src="mr-i18n.js"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
 <style>
 /* ===== TOKENS ===== */
@@ -406,6 +409,8 @@ html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
 </style>
 </head>
 <body>
+<button id="mrLangBtn" type="button" aria-label="Language" style="position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);inset-inline-end:12px;z-index:50;padding:6px 12px;border-radius:999px;border:1.5px solid rgba(255,255,255,.6);background:rgba(16,27,59,.75);color:#fff;font-weight:800;cursor:pointer" onclick="MR.i18n.setLang(MR.i18n.lang()==='en'?'ar':'en');this.textContent=MR.i18n.lang()==='en'?'عربي':'EN'"></button>
+<script>document.getElementById('mrLangBtn').textContent=(localStorage.getItem('mrstore_language')==='en')?'عربي':'EN';</script>
 
 <!-- Dark toggle -->
 <button class="dark-toggle" aria-label="تبديل الوضع الليلي" onclick="toggleDark()">
@@ -479,6 +484,7 @@ html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
             </div>
           </div>
           <button type="submit" class="btn btn-primary" id="loginBtn">دخول للمتجر</button>
+          <p style="text-align:center;margin-top:10px;font-size:.82rem;"><a href="#" onclick="handleForgotPassword(event)" style="color:var(--denim,#5366DF);font-weight:700;">نسيت كلمة المرور؟</a></p>
         </form>
         <div class="or-divider"><span>أو سجّل بـ</span></div>
         <button type="button" class="login-google-glass" onclick="mrLoginWithGoogle()"><span class="g-mark">G</span> المتابعة باستخدام Google</button><div class="google-wrap" id="googleLoginBtn" style="display:none"></div>
@@ -538,7 +544,6 @@ html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
 /* ============ CONFIG ============ */
 const USER_AUTH_KEY        = 'mrstore_user_data';
 const GOOGLE_CLIENT_ID     = '443646227114-vbstcio2leo5l5ene86mtmd9cv6djdln.apps.googleusercontent.com';
-const ADMIN_ALLOWED_EMAILS = ['mrstore010011@gmail.com', 'mohandalamary806@gmail.com'];
 
 /* ============ FIREBASE ============ */
 const firebaseConfig = {
@@ -553,6 +558,7 @@ const firebaseConfig = {
 };
 firebase.initializeApp(firebaseConfig);
 const db = firebase.database();
+MR.auth.init();
 
 /* ============ HELPERS ============ */
 function emailToKey(email){
@@ -627,7 +633,32 @@ function switchTab(tab){
   }
 }
 
-/* ============ MANUAL LOGIN ============ */
+/* ============ MANUAL LOGIN (Firebase Authentication) ============ */
+/* حسابات الإيميل/الباسورد القديمة كانت متخزنة بهاش ضعيف في قاعدة البيانات.
+   دلوقتي الدخول بـ Firebase Auth. لو الحساب قديم ولسه متنقلش، بنتحقق من الهاش القديم
+   مرة واحدة، وننشئ حساب Firebase بنفس الباسورد، ونمسح الهاش القديم نهائياً. */
+const LEGACY_AUTH_CODES = ['auth/user-not-found','auth/invalid-credential','auth/invalid-login-credentials','auth/internal-error'];
+
+async function finishLogin(user, fallbackName, extra){
+  const email = (user.email || '').toLowerCase();
+  const key = MR.userKey(email);
+  let prof = null;
+  try { prof = await MR.profile.load(email); } catch(e) {}
+  prof = prof || {};
+  const name = prof.name || fallbackName || user.displayName || email.split('@')[0];
+  localStorage.setItem(USER_AUTH_KEY, JSON.stringify({
+    name, email, favorites: prof.favorites || [], nameLastChanged: prof.nameLastChanged || null,
+    frame: prof.frame || '', picture: prof.picture || ''
+  }));
+  /* تأكد إن بيانات المستخدم موجودة (من غير أي هاش/باسورد) */
+  try {
+    await db.ref('users/'+key).update(Object.assign({ name, email }, user.uid ? { uid: user.uid } : {}, extra || {}));
+    if (!prof.createdAt) await db.ref('users/'+key+'/createdAt').set(Date.now());
+  } catch(e) { console.warn('profile write skipped', e && e.code); }
+  showToast('تم تسجيل الدخول بنجاح ✓');
+  setTimeout(goToStore, 800);
+}
+
 async function handleLogin(e){
   e.preventDefault();
   hideMsg('loginErr');
@@ -636,50 +667,43 @@ async function handleLogin(e){
   if(!email||!password){showMsg('loginErr','من فضلك اكتب الإيميل وكلمة المرور.');return;}
   setLoading('loginBtn',true,'جاري التحقق...');
   try{
-    const key  = emailToKey(email);
-    const snap = await db.ref('users/'+key).once('value');
-    if(!snap.exists()){
-      showMsg('loginErr','البريد الإلكتروني غير مسجل. أنشئ حساباً جديداً أولاً.');
-      setLoading('loginBtn',false); return;
-    }
-    const userData = snap.val();
-    if(userData.passwordHash !== hashPassword(password)){
-      showMsg('loginErr','كلمة المرور غلط، جرّب تاني.');
-      setLoading('loginBtn',false); return;
-    }
-    /* جلب الاسم والإطار والصورة من userProfiles/ لو موجود عشان يكون الأحدث دايماً */
-    let finalName            = userData.name;
-    let finalNameLastChanged = userData.nameLastChanged || null;
-    let finalFrame           = userData.frame   || '';
-    let finalPicture         = userData.picture || '';
+    let user = null;
     try {
-      const profileKey  = emailToKey(email);
-      const profileSnap = await db.ref('userProfiles/' + profileKey).once('value');
-      if (profileSnap.exists()) {
-        const profile = profileSnap.val();
-        if (profile.name)            finalName            = profile.name;
-        if (profile.nameLastChanged) finalNameLastChanged = profile.nameLastChanged;
-        if (profile.frame)           finalFrame           = profile.frame;
-        if (profile.picture)         finalPicture         = profile.picture;
+      user = await MR.auth.signInEmail(email, password);
+    } catch (err) {
+      const code = (err && err.code) || '';
+      const msg  = String((err && err.message) || '');
+      const maybeLegacy = LEGACY_AUTH_CODES.includes(code) || /INVALID_LOGIN_CREDENTIALS/.test(msg);
+      if (!maybeLegacy) throw err;
+      /* حساب قديم؟ تحقق من الهاش القديم مرة واحدة */
+      let legacy = null;
+      try { const s = await db.ref('users/'+MR.emailKey(email)).once('value'); legacy = s.exists() ? s.val() : null; } catch(e2) {}
+      if (legacy && legacy.passwordHash && legacy.passwordHash === hashPassword(password)) {
+        user = await MR.auth.signUpEmail(email, password, legacy.name);
+        try { await db.ref('users/'+MR.emailKey(email)+'/passwordHash').remove(); } catch(e3) {}
+      } else if (legacy && legacy.passwordHash) {
+        showMsg('loginErr','كلمة المرور غلط، جرّب تاني.'); setLoading('loginBtn',false); return;
+      } else {
+        throw err;
       }
-    } catch(e) {}
-    localStorage.setItem(USER_AUTH_KEY, JSON.stringify({
-      name: finalName, email: email,
-      favorites: userData.favorites||[], nameLastChanged: finalNameLastChanged,
-      frame: finalFrame, picture: finalPicture
-    }));
-    /* لو الإيميل ده admin — نفس صلاحيات Google login */
-    if(ADMIN_ALLOWED_EMAILS.includes(email)){
-      sessionStorage.setItem('mrstore_admin_auth','1');
-      localStorage.setItem('mrstore_admin_google_email', email);
     }
-    showToast('تم تسجيل الدخول بنجاح ✓');
-    setTimeout(goToStore, 800);
+    await finishLogin(user, null);
   }catch(err){
     console.error(err);
-    showMsg('loginErr','حدث خطأ، تحقق من الاتصال وحاول مرة تانية.');
+    const c = (err && err.code) || '';
+    const notFound = c === 'auth/user-not-found' || c === 'auth/invalid-credential' || /INVALID_LOGIN_CREDENTIALS/.test(String(err && err.message));
+    showMsg('loginErr', notFound ? 'البريد أو كلمة المرور غلط. لو مسجل بجوجل استخدم زر جوجل، أو اضغط "نسيت كلمة المرور".' : MR.auth.explain(err));
     setLoading('loginBtn',false);
   }
+}
+
+async function handleForgotPassword(ev){
+  ev.preventDefault();
+  hideMsg('loginErr');
+  const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+  if(!email){ showMsg('loginErr','اكتب بريدك الإلكتروني الأول وبعدين اضغط "نسيت كلمة المرور".'); return; }
+  try { await MR.auth.resetPassword(email); showMsg('loginErr','لو الإيميل مسجل هيوصلك رابط إعادة تعيين كلمة المرور.','ok'); }
+  catch(err){ showMsg('loginErr', MR.auth.explain(err)); }
 }
 
 /* ============ MANUAL SIGNUP ============ */
@@ -695,22 +719,15 @@ async function handleSignup(e){
   if(pass1!==pass2){showMsg('signupErr','كلمتا المرور مش متطابقتين.');return;}
   setLoading('signupBtn',true,'جاري الإنشاء...');
   try{
-    const key  = emailToKey(email);
-    const snap = await db.ref('users/'+key).once('value');
-    if(snap.exists()){
-      showMsg('signupErr','البريد ده مسجل قبل كده، سجّل دخولك.');
-      setLoading('signupBtn',false); return;
-    }
-    const newUser={name,email,passwordHash:hashPassword(pass1),favorites:[],nameLastChanged:null,createdAt:Date.now()};
-    await db.ref('users/'+key).set(newUser);
-    localStorage.setItem(USER_AUTH_KEY, JSON.stringify({
-      name, email, favorites:[], nameLastChanged:null
-    }));
+    const user = await MR.auth.signUpEmail(email, pass1, name);
+    const key = MR.userKey(email);
+    await db.ref('users/'+key).set({ name, email, uid: user.uid, favorites: [], nameLastChanged: null, createdAt: Date.now() });
+    localStorage.setItem(USER_AUTH_KEY, JSON.stringify({ name, email, favorites:[], nameLastChanged:null }));
     showMsg('signupOk','تم إنشاء الحساب بنجاح! جاري الدخول...','ok');
     setTimeout(goToStore,1200);
   }catch(err){
     console.error(err);
-    showMsg('signupErr','حدث خطأ، تحقق من الاتصال وحاول مرة تانية.');
+    showMsg('signupErr', MR.auth.explain(err));
     setLoading('signupBtn',false);
   }
 }
@@ -730,41 +747,13 @@ window.mrLoginWithGoogle=async function(){
     showMsg('loginErr','تسجيل الدخول بجوجل غير متاح حالياً.');
   }catch(err){console.error('Google login failed:',err);showMsg('loginErr','تحقق من اتصالك بالإنترنت أو أعد تشغيل التطبيق.');}
 };
-function handleCredentialResponse(response){
+async function handleCredentialResponse(response){
   try{
-    const payload = JSON.parse(atob(response.credential.split('.')[1]));
-    const email   = payload.email;
-    const name    = payload.name;
-    const key     = emailToKey(email);
-    db.ref('users/'+key).once('value').then(async snap=>{
-      let userData = snap.exists() ? snap.val() : null;
-      if(!userData){
-        userData={name,email,passwordHash:null,favorites:[],nameLastChanged:null,createdAt:Date.now(),provider:'google'};
-        db.ref('users/'+key).set(userData);
-      }
-      /* جلب frame وpicture من userProfiles/ عشان يكونوا الأحدث */
-      let finalFrame   = userData.frame   || '';
-      let finalPicture = userData.picture || '';
-      try {
-        const profileSnap = await db.ref('userProfiles/'+key).once('value');
-        if(profileSnap.exists()){
-          const profile = profileSnap.val();
-          if(profile.frame)   finalFrame   = profile.frame;
-          if(profile.picture) finalPicture = profile.picture;
-        }
-      } catch(e){}
-      localStorage.setItem(USER_AUTH_KEY, JSON.stringify({
-        name: userData.name||name, email,
-        favorites: userData.favorites||[], nameLastChanged: userData.nameLastChanged||null,
-        frame: finalFrame, picture: finalPicture
-      }));
-      if(ADMIN_ALLOWED_EMAILS.includes(email)){
-        sessionStorage.setItem('mrstore_admin_auth','1');
-        localStorage.setItem('mrstore_admin_google_email',email);
-      }
-      showToast('تم تسجيل الدخول بنجاح ✓');
-      setTimeout(goToStore,800);
-    });
+    const payload = MR.decodeJwt(response.credential);   /* للعرض فقط */
+    const fbUser = await MR.auth.signInWithGoogleIdToken(response.credential);
+    if(!fbUser && MR.config.requireFirebaseAuth){ showToast('تعذر تسجيل الدخول الآمن. حاول تاني.'); return; }
+    const email = ((fbUser && fbUser.email) || payload.email || '').toLowerCase();
+    await finishLogin({ email, uid: fbUser ? fbUser.uid : null, displayName: payload.name }, payload.name, { provider: 'google' });
   }catch(err){
     console.error('Google Sign-In error:',err);
     showToast('حدث خطأ في تسجيل الدخول بجوجل.');

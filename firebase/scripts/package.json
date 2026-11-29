@@ -1,0 +1,7 @@
+{
+  "name": "mr-store-firebase-scripts",
+  "private": true,
+  "version": "1.0.0",
+  "description": "سكربتات إدارية لمرة واحدة (Admin SDK) — تُشغَّل من جهازك بمفتاح خدمة، مش داخل التطبيق.",
+  "dependencies": { "firebase-admin": "^12.0.0" }
+}

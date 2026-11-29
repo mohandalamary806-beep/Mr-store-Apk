@@ -1,0 +1,228 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "products": {
+      ".read": true,
+      ".indexOn": [
+        "sortOrder"
+      ],
+      "$pid": {
+        ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager'))",
+        ".validate": "newData.hasChildren(['name','price']) && newData.child('price').isNumber() && newData.child('price').val() >= 0"
+      }
+    },
+    "banner": {
+      ".read": true,
+      ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager'))"
+    },
+    "flashSale": {
+      ".read": true,
+      ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager'))"
+    },
+    "settings": {
+      ".read": true,
+      ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager'))"
+    },
+    "productStats": {
+      ".read": true,
+      "$pid": {
+        ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'orders'))"
+      }
+    },
+    "watchers": {
+      "$pid": {
+        "$uid": {
+          ".write": "auth != null && $uid === auth.uid"
+        }
+      }
+    },
+    "cartMeta": {
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid",
+        ".write": "auth != null && $uid === auth.uid"
+      }
+    },
+    "productLikes": {
+      ".read": true,
+      "$pid": {
+        ".write": "auth != null",
+        ".validate": "newData.isNumber() && newData.val() >= 0 && (!data.exists() || (newData.val() - data.val() <= 1 && data.val() - newData.val() <= 1))"
+      }
+    },
+    "inventory": {
+      ".read": true,
+      "$pid": {
+        ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'inventory'))",
+        "total": {
+          ".write": "auth != null && data.isNumber() && newData.isNumber() && newData.val() >= 0 && newData.parent().child('lastOrder').isString() && newData.parent().parent().parent().child('orders').child(newData.parent().child('lastOrder').val()).child('uid').val() === auth.uid && data.val() - newData.val() === newData.parent().parent().parent().child('orders').child(newData.parent().child('lastOrder').val()).child('qtyByProduct').child($pid).val()"
+        },
+        "lastOrder": {
+          ".write": "auth != null && newData.isString() && newData.parent().parent().parent().child('orders').child(newData.val()).child('uid').val() === auth.uid && !root.child('orders').child(newData.val()).exists()"
+        },
+        "v": {
+          "$vk": {
+            ".write": "auth != null && data.isNumber() && newData.isNumber() && newData.val() >= 0 && newData.parent().parent().child('lastOrder').isString() && data.val() - newData.val() === newData.parent().parent().parent().parent().child('orders').child(newData.parent().parent().child('lastOrder').val()).child('qtyByVariant').child($pid).child($vk).val()"
+          }
+        }
+      }
+    },
+    "inventoryLog": {
+      ".read": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'inventory'))",
+      ".indexOn": [
+        "ts"
+      ],
+      "$id": {
+        ".write": "!data.exists() && ((auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'inventory')) || (auth != null && newData.child('reason').val() === 'order' && newData.child('by').val() === auth.uid))"
+      }
+    },
+    "orders": {
+      ".read": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'orders')) || ((auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'support' || root.child('staff').child(auth.uid).child('role').val() === 'orders'))) || (auth != null && query.orderByChild === 'uid' && query.equalTo === auth.uid) || (auth != null && auth.token.email_verified === true && query.orderByChild === 'customerAuthId' && query.equalTo === auth.token.email)",
+      ".indexOn": [
+        "uid",
+        "customerAuthId",
+        "id"
+      ],
+      "$oid": {
+        ".read": "!data.exists() || data.child('uid').val() === auth.uid || (auth.token.email_verified === true && data.child('customerAuthId').val() === auth.token.email)",
+        ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'orders')) || (auth != null && !data.exists() && newData.exists() && newData.child('uid').val() === auth.uid && newData.child('status').val() === 'pending')",
+        ".validate": "newData.hasChildren(['id','name','phone','city','address','items','total','status']) && newData.child('total').isNumber() && newData.child('total').val() >= 0 && newData.child('name').isString() && newData.child('name').val().length <= 100 && newData.child('address').val().length <= 300",
+        "status": {
+          ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'orders')) || (auth != null && (data.parent().child('uid').val() === auth.uid || (auth.token.email_verified === true && data.parent().child('customerAuthId').val() === auth.token.email)) && data.val() === 'pending' && newData.val() === 'cancelled')"
+        },
+        "cancelledAt": {
+          ".write": "auth != null && (data.parent().child('uid').val() === auth.uid || (auth.token.email_verified === true && data.parent().child('customerAuthId').val() === auth.token.email)) && data.parent().child('status').val() === 'pending'"
+        },
+        "cancelledBy": {
+          ".write": "auth != null && (data.parent().child('uid').val() === auth.uid || (auth.token.email_verified === true && data.parent().child('customerAuthId').val() === auth.token.email)) && data.parent().child('status').val() === 'pending'"
+        },
+        "cancelledTs": {
+          ".write": "auth != null && (data.parent().child('uid').val() === auth.uid || (auth.token.email_verified === true && data.parent().child('customerAuthId').val() === auth.token.email)) && data.parent().child('status').val() === 'pending'"
+        },
+        "returnRequest": {
+          ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'support' || root.child('staff').child(auth.uid).child('role').val() === 'orders')) || (auth != null && (data.parent().child('uid').val() === auth.uid || (auth.token.email_verified === true && data.parent().child('customerAuthId').val() === auth.token.email)) && data.parent().child('status').val() === 'delivered' && !data.exists())"
+        },
+        "items": {
+          "$i": {
+            ".validate": "newData.child('qty').isNumber() && newData.child('qty').val() > 0 && newData.child('qty').val() <= 50"
+          }
+        }
+      }
+    },
+    "coupons": {
+      ".read": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'orders')) || (auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager'))",
+      "$code": {
+        ".read": true,
+        ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager'))"
+      }
+    },
+    "couponUsage": {
+      ".read": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager'))",
+      "$code": {
+        "$ukey": {
+          ".read": "auth != null && $ukey === auth.uid",
+          ".write": "auth != null && $ukey === auth.uid && newData.isNumber() && (!data.exists() ? newData.val() === 1 : newData.val() === data.val() + 1)"
+        }
+      }
+    },
+    "reviews": {
+      ".read": true,
+      ".indexOn": [
+        "prodId"
+      ],
+      "$rid": {
+        ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'support')) || (auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid) || (data.exists() && (data.child('uid').val() === auth.uid || (auth.token.email_verified === true && data.child('userEmail').val() === auth.token.email)))))",
+        ".validate": "newData.child('rating').isNumber() && newData.child('rating').val() >= 1 && newData.child('rating').val() <= 5 && newData.child('text').isString() && newData.child('text').val().length <= 600 && newData.child('id').isNumber()"
+      }
+    },
+    "siteReviews": {
+      ".read": true,
+      "$rid": {
+        ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'support')) || (auth != null && ((!data.exists()) || data.child('uid').val() === auth.uid || (auth.token.email_verified === true && data.child('userEmail').val() === auth.token.email)))",
+        ".validate": "newData.child('text').isString() && newData.child('text').val().length <= 600"
+      }
+    },
+    "users": {
+      ".read": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).exists()))",
+      ".indexOn": [
+        "email"
+      ],
+      "$k": {
+        ".read": "auth != null && ($k === auth.uid || (auth != null && auth.token.email_verified === true && auth.token.email != null && $k === auth.token.email.replace('.', '_').replace('@', '__at__')))",
+        ".write": "auth != null && $k === auth.uid",
+        ".validate": "!newData.hasChild('passwordHash')"
+      }
+    },
+    "userProfiles": {
+      "$k": {
+        ".read": "auth != null && ($k === auth.uid || (auth != null && auth.token.email_verified === true && auth.token.email != null && $k === auth.token.email.replace('.', '_').replace('@', '__at__'))) || (auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).exists()))",
+        ".write": "auth != null && $k === auth.uid"
+      }
+    },
+    "userCarts": {
+      "$k": {
+        ".read": "auth != null && ($k === auth.uid || (auth != null && auth.token.email_verified === true && auth.token.email != null && $k === auth.token.email.replace('.', '_').replace('@', '__at__')))",
+        ".write": "auth != null && $k === auth.uid"
+      }
+    },
+    "addresses": {
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid",
+        ".write": "auth != null && $uid === auth.uid"
+      }
+    },
+    "points": {
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid || (auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'orders'))",
+        ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'orders'))",
+        "balance": {
+          ".write": "auth != null && $uid === auth.uid && data.isNumber() && newData.isNumber() && newData.val() >= 0 && newData.parent().child('lastOrder').isString() && newData.parent().parent().parent().child('orders').child(newData.parent().child('lastOrder').val()).child('uid').val() === auth.uid && data.val() - newData.val() === newData.parent().parent().parent().child('orders').child(newData.parent().child('lastOrder').val()).child('pointsUsed').val()"
+        },
+        "lastOrder": {
+          ".write": "auth != null && $uid === auth.uid && newData.isString() && newData.parent().parent().parent().child('orders').child(newData.val()).child('uid').val() === auth.uid && !root.child('orders').child(newData.val()).exists()"
+        }
+      }
+    },
+    "takenNames": {
+      ".read": false,
+      "$n": {
+        ".read": true,
+        ".write": "auth != null && (!data.exists() || data.val() === auth.uid || data.val() === auth.token.email) && (!newData.exists() || newData.val() === auth.uid)"
+      }
+    },
+    "tickets": {
+      ".read": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'support' || root.child('staff').child(auth.uid).child('role').val() === 'orders')) || (auth != null && query.orderByChild === 'uid' && query.equalTo === auth.uid)",
+      ".indexOn": [
+        "uid",
+        "createdAt"
+      ],
+      "$tid": {
+        ".read": "data.child('uid').val() === auth.uid",
+        ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'support' || root.child('staff').child(auth.uid).child('role').val() === 'orders')) || (auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid) || (data.exists() && data.child('uid').val() === auth.uid)))",
+        ".validate": "newData.child('message').isString() && newData.child('message').val().length <= 1500"
+      }
+    },
+    "staff": {
+      ".read": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner'))",
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid",
+        ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner'))"
+      }
+    },
+    "activityLog": {
+      ".read": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager'))",
+      ".indexOn": [
+        "ts"
+      ],
+      "$id": {
+        ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).exists())) && !data.exists()"
+      }
+    },
+    "fcmTokens": {
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid",
+        ".write": "auth != null && $uid === auth.uid"
+      }
+    }
+  }
+}

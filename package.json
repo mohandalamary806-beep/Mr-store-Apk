@@ -1,13 +1,15 @@
 {
   "name": "mr-store-android",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "MR Store Android application",
   "scripts": {
     "build": "npm run build:web && npx cap sync android",
     "android:add": "npx cap add android",
     "android:open": "npx cap open android",
-    "build:web": "esbuild native-google-auth.js --bundle --format=iife --global-name=MRGoogleAuthBundle --outfile=www/native-google-auth.js"
+    "build:web": "esbuild native-google-auth.js --bundle --format=iife --global-name=MRGoogleAuthBundle --outfile=www/native-google-auth.js",
+    "rules:build": "node firebase/build-rules.js",
+    "test": "cd tests && npm test"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.1",
