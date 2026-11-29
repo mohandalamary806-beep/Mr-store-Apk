@@ -1,15 +1,33 @@
 name: Build MR Store APK
 
+# debug  = نسخة تجربة (توقيع Debug) — بتتنشر كـ pre-release باسم debug-latest، مش للمستخدمين.
+# release = نسخة رسمية موقّعة بمفتاحك الخاص (Secrets) + AAB لـ Google Play — بتتنشر على latest.
+# شغّل الرسمية يدوياً (Run workflow → build=release) أو بعمل tag زي v1.0.0
+
 on:
   workflow_dispatch:
+    inputs:
+      build:
+        description: "نوع البناء"
+        type: choice
+        options: [debug, release, both]
+        default: debug
+      version_name:
+        description: "رقم الإصدار الظاهر (للرسمي فقط) مثال 1.0.3"
+        required: false
+        default: ""
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  build-debug:
+    if: >-
+      (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.build != 'release')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -47,7 +65,7 @@ jobs:
         run: npx cap sync android
 
       # Cache a dedicated debug keystore so repeated test builds keep
-      # the same SHA-1. For production, use a private release keystore.
+      # the same SHA-1. (Debug only — never used for the official release.)
       - name: Restore Android debug signing key
         uses: actions/cache@v4
         with:
@@ -79,29 +97,147 @@ jobs:
 
       - name: Print SHA-1 from the built APK
         run: |
-          echo "SHA-1 and SHA-256 for the exact APK being uploaded:"
+          echo "SHA-1 and SHA-256 for the exact DEBUG APK being uploaded:"
           keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk |
             grep -E 'SHA1:|SHA256:'
 
-      - name: Name the APK MR-Store.apk
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk MR-Store.apk
+      - name: Name the APK MR-Store-debug.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk MR-Store-debug.apk
 
-      - name: Upload APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: MR-Store
-          path: MR-Store.apk
+          name: MR-Store-debug
+          path: MR-Store-debug.apk
           if-no-files-found: error
 
-      # Direct download link that always points to the newest build:
+      # نسخة تجربة فقط: pre-release منفصلة، مش بتبقى "latest" ولا بتتقدم للمستخدمين.
+      - name: Publish debug pre-release (testers only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete debug-latest --yes --cleanup-tag || true
+          gh release create debug-latest MR-Store-debug.apk \
+            --title "MR Store (DEBUG - testing only)" \
+            --notes "Debug build for testers - $(date -u +'%Y-%m-%d %H:%M UTC'). Not a production build." \
+            --target "${{ github.sha }}" \
+            --prerelease
+
+  build-release:
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.build != 'debug')
+    runs-on: ubuntu-latest
+    env:
+      MR_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check signing secrets exist
+        shell: bash
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KSP: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KP: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for v in KS KSP KA KP; do
+            if [ -z "${!v}" ]; then echo "::error::Missing secret for $v (see firebase/README_FIREBASE_AR.md section on release signing)"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build native Google sign-in bridge
+        run: npm run build:web
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Generate Android icons and splash assets
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#0A1230' --splashBackgroundColor '#0A1230'
+
+      - name: Apply MR Store icon and splash screen
+        run: python3 .github/scripts/apply_android_overrides.py
+
+      - name: Sync web app
+        run: npx cap sync android
+
+      - name: Decode release keystore (kept in runner temp only)
+        shell: bash
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/mr-release.jks"
+          echo "MR_KEYSTORE_PATH=$RUNNER_TEMP/mr-release.jks" >> "$GITHUB_ENV"
+
+      - name: Configure release signing and version
+        env:
+          MR_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MR_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MR_VERSION_NAME: ${{ inputs.version_name != '' && inputs.version_name || (startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('1.0.{0}', github.run_number)) }}
+        run: python3 .github/scripts/configure_release_signing.py
+
+      - name: Build signed release APK and AAB
+        working-directory: android
+        env:
+          MR_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MR_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew -I ../.github/gradle/kotlin-stdlib-compat.init.gradle assembleRelease bundleRelease
+
+      - name: Verify the APK is signed with the RELEASE key and print its fingerprints
+        shell: bash
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
+          echo "APK: $APK"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/certs.txt
+          if grep -qi "Android Debug" /tmp/certs.txt; then echo "::error::APK is signed with a DEBUG key"; exit 1; fi
+          echo "== Register these fingerprints in Firebase / Google Cloud OAuth (Android client) =="
+          grep -E "SHA-(1|256) digest" /tmp/certs.txt || true
+
+      - name: Name release files
+        shell: bash
+        run: |
+          cp "$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)" MR-Store.apk
+          cp "$(ls android/app/build/outputs/bundle/release/*.aab | head -n 1)" MR-Store.aab
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MR-Store-release
+          path: |
+            MR-Store.apk
+            MR-Store.aab
+          if-no-files-found: error
+
+      # النسخة الرسمية الوحيدة اللي بتتنشر كـ latest:
       # https://github.com/<user>/<repo>/releases/latest/download/MR-Store.apk
-      - name: Publish release (MR-Store.apk)
+      - name: Publish official release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest MR-Store.apk \
+          gh release create latest MR-Store.apk MR-Store.aab \
             --title "MR Store" \
-            --notes "Latest MR Store build ($(date -u +'%Y-%m-%d %H:%M UTC'))." \
+            --notes "Official signed release ($(date -u +'%Y-%m-%d %H:%M UTC')). versionCode=${{ github.run_number }}." \
             --target "${{ github.sha }}" \
             --latest
