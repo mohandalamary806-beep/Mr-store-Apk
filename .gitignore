@@ -2,3 +2,15 @@ node_modules/
 android/.gradle/
 android/build/
 .DS_Store
+
+# أسرار — ما تترفعش على GitHub أبداً
+*.jks
+*.keystore
+serviceAccount*.json
+*-firebase-adminsdk-*.json
+.env
+.env.*
+firebase/scripts/node_modules/
+firebase/functions/node_modules/
+firebase/tests/node_modules/
+tests/node_modules/
