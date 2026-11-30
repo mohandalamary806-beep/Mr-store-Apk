@@ -135,6 +135,24 @@
         ".validate": "newData.child('rating').isNumber() && newData.child('rating').val() >= 1 && newData.child('rating').val() <= 5 && newData.child('text').isString() && newData.child('text').val().length <= 600 && newData.child('id').isNumber()"
       }
     },
+    "comments": {
+      "$pid": {
+        ".read": true,
+        "$cid": {
+          ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'support')) || (auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && !newData.hasChild('reply')) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || (auth.token.email_verified === true && data.child('userEmail').val() === auth.token.email)))))",
+          ".validate": "newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 300 && newData.child('ts').isNumber()",
+          "text": {
+            ".write": "auth != null && (data.parent().child('uid').val() === auth.uid || (auth.token.email_verified === true && data.parent().child('userEmail').val() === auth.token.email)) && newData.isString() && newData.val().length <= 300"
+          },
+          "edited": {
+            ".write": "auth != null && (data.parent().child('uid').val() === auth.uid || (auth.token.email_verified === true && data.parent().child('userEmail').val() === auth.token.email))"
+          },
+          "reply": {
+            ".write": "(auth != null && ((auth.token.email_verified === true && (auth.token.email === 'mrstore010011@gmail.com' || auth.token.email === 'mohandalamary806@gmail.com')) || root.child('staff').child(auth.uid).child('role').val() === 'owner' || root.child('staff').child(auth.uid).child('role').val() === 'manager' || root.child('staff').child(auth.uid).child('role').val() === 'support'))"
+          }
+        }
+      }
+    },
     "siteReviews": {
       ".read": true,
       "$rid": {

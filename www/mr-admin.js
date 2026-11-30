@@ -37,9 +37,9 @@
     { key: 'shipping', label: '🚚 الشحن', can: function () { return MR.can('shipping'); }, render: renderShipping },
     { key: 'support', label: '💬 الدعم والمرتجعات', can: function () { return MR.can('support'); }, render: renderSupport },
     { key: 'store', label: '⚙️ إعدادات المتجر', can: function () { return MR.can('content'); }, render: renderStore },
-    { key: 'staff', label: '👥 الموظفون', can: function () { return MR.auth.role === 'owner'; }, render: renderStaff },
+    { key: 'staff', label: '👥 الموظفون', can: function () { return MR.role() === 'owner'; }, render: renderStaff },
     { key: 'activity', label: '🧾 سجل النشاط', can: function () { return MR.can('reports'); }, render: renderActivity },
-    { key: 'tools', label: '🛠️ أدوات النظام', can: function () { return MR.auth.role === 'owner' || MR.auth.role === 'manager'; }, render: renderTools }
+    { key: 'tools', label: '🛠️ أدوات النظام', can: function () { return MR.role() === 'owner' || MR.role() === 'manager'; }, render: renderTools }
   ];
   function section(key) {
     var id = 'adminTab' + cap(key), el = $(id);
@@ -70,12 +70,24 @@
       if (first) first.click();
     }
   };
+  /* تنبيه واضح لما اللوحة شغالة بوضع الانتقال (من غير Firebase Auth) */
+  A.legacyBanner = function () {
+    var dash = $('adminDashboard'), old = $('mrLegacyBanner');
+    if (!dash) return;
+    if (!MR.isLegacyAdmin()) { if (old) old.remove(); return; }
+    if (old) return;
+    var b = document.createElement('div'); b.id = 'mrLegacyBanner';
+    b.style.cssText = 'margin:10px 14px;padding:10px 12px;border-radius:10px;background:#FFF4D6;border-right:4px solid #b26a00;color:#5a3b00;font-size:.82rem;line-height:1.7;font-weight:700;';
+    b.innerHTML = '⚠️ لوحة التحكم شغالة بوضع الانتقال (من غير Firebase Auth) — كل حاجة شغالة زي زمان، لكن مفيش حماية من الخادم لحد ما تفعّل Authentication وتنشر القواعد. افتح <b>أدوات النظام ← فحص</b> لمعرفة السبب.';
+    var head = dash.querySelector('.admin-main-tabs') || dash.firstChild; head.parentNode.insertBefore(b, head);
+  };
   A.onTab = function (key) {
     var t = TABS.find(function (x) { return x.key === key; });
     if (t && t.can()) t.render();
   };
   A.afterLoad = function () {
     A.init();
+    A.legacyBanner();
     A.initInventoryIfMissing();
     A.lowStockToast();
     if (typeof autoRestoreCancelledStock === 'function') autoRestoreCancelledStock();
@@ -140,7 +152,7 @@
       if (typeof before !== 'number') { await ref.set(target); after = target; before = 0; }
       else { var delta = target - before; var r = await ref.transaction(function (c) { return (typeof c === 'number' ? c : 0) + delta; }); after = r.snapshot.val(); }
       var lk = db().ref('inventoryLog').push().key;
-      await db().ref('inventoryLog/' + lk).set({ ts: Date.now(), pid: String(pid), delta: after - before, after: after, reason: reason || 'manual', by: MR.auth.email || null });
+      await db().ref('inventoryLog/' + lk).set({ ts: Date.now(), pid: String(pid), delta: after - before, after: after, reason: reason || 'manual', by: MR.who() });
       MR.activity('inventory.set', pname(pid), { from: before, to: after, reason: reason });
       showToast('تم تحديث المخزون ✓', 'ok');
     } catch (e) { console.warn(e); showToast('تعذر تحديث المخزون', 'err'); return false; }
@@ -163,7 +175,7 @@
         if (off) { upd['inventory/' + pid + '/v'] = null; upd['inventory/' + pid + '/total'] = before; }
         else { upd['inventory/' + pid + '/v'] = vmap; upd['inventory/' + pid + '/total'] = sum; }
         var lk = db().ref('inventoryLog').push().key;
-        upd['inventoryLog/' + lk] = { ts: Date.now(), pid: String(pid), delta: (off ? 0 : sum - before), after: off ? before : sum, reason: 'variants', by: MR.auth.email || null };
+        upd['inventoryLog/' + lk] = { ts: Date.now(), pid: String(pid), delta: (off ? 0 : sum - before), after: off ? before : sum, reason: 'variants', by: MR.who() };
         var r = await mrWrite(function () { return dbMultiUpdate(upd, 'variants'); }, 'variants');
         if (!r.ok && !r.pending) return false;
         MR.activity('inventory.variants', p.name, { total: sum });
@@ -296,7 +308,7 @@
     if (!MR.can('support')) { showToast('مش مسموح', 'err'); return; }
     var restock = false;
     if (action === 'refunded' && o.returnRequest.type === 'return' && o.qtyByProduct && MR.can('inventory')) restock = await showConfirm('إرجاع للمخزون', 'ترجّع القطع المرتجعة للمخزون؟', 'info');
-    var r = await mrWrite(function () { return dbMultiUpdate({ ['orders/' + orderKey + '/returnRequest/status']: action, ['orders/' + orderKey + '/returnRequest/reviewedBy']: MR.auth.email || null, ['orders/' + orderKey + '/returnRequest/reviewedAt']: Date.now() }, 'returnReview'); }, 'returnReview');
+    var r = await mrWrite(function () { return dbMultiUpdate({ ['orders/' + orderKey + '/returnRequest/status']: action, ['orders/' + orderKey + '/returnRequest/reviewedBy']: MR.who(), ['orders/' + orderKey + '/returnRequest/reviewedAt']: Date.now() }, 'returnReview'); }, 'returnReview');
     if (!r.ok && !r.pending) return;
     o.returnRequest.status = action;
     MR.activity('return.' + action, '#' + o.id, {});
@@ -358,7 +370,7 @@
     try {
       var q = await db().ref('users').orderByChild('email').equalTo(email).once('value'); var uid = null; q.forEach(function (c) { uid = c.val().uid || c.key; });
       if (!uid) { showToast('المستخدم ده مش مسجل في التطبيق لسه', 'err'); return; }
-      await db().ref('staff/' + uid).set({ role: role, email: email, addedBy: MR.auth.email || null, addedAt: Date.now() });
+      await db().ref('staff/' + uid).set({ role: role, email: email, addedBy: MR.who(), addedAt: Date.now() });
       MR.activity('staff.add', email, { role: role }); showToast('تمت إضافة الموظف ✓', 'ok'); renderStaff();
     } catch (e) { console.warn(e); showToast('تعذر الإضافة', 'err'); }
   };
@@ -387,7 +399,7 @@
   }
   A.backup = async function () {
     var paths = ['products', 'inventory', 'orders', 'coupons', 'reviews', 'siteReviews', 'settings', 'staff', 'couponUsage', 'banner', 'flashSale'];
-    var out = { _meta: { at: new Date().toISOString(), by: MR.auth.email || null, app: 'MR Store' } };
+    var out = { _meta: { at: new Date().toISOString(), by: MR.who(), app: 'MR Store' } };
     for (var i = 0; i < paths.length; i++) { try { out[paths[i]] = (await db().ref(paths[i]).once('value')).val(); } catch (e) { out[paths[i]] = { _error: String(e.code || e.message) }; } }
     A.download('mrstore-backup-' + stamp() + '.json', JSON.stringify(out), 'application/json');
     MR.activity('backup', 'all', {}); showToast('تم تنزيل النسخة الاحتياطية ✓', 'ok');
@@ -411,7 +423,9 @@
     var rows = [], ok = function (c, t) { rows.push((c ? '✅ ' : '❌ ') + t); };
     ok(MR.auth.enabled, 'Firebase Auth متصل');
     ok(!!MR.auth.uid, 'مسجل دخول بـ Firebase (uid موجود)');
-    ok(!!MR.auth.role, 'صلاحية الإدارة متحقق منها: ' + (MR.auth.role || 'لا'));
+    ok(!!MR.auth.role, 'صلاحية الإدارة متحقق منها من الخادم: ' + (MR.auth.role || 'لا') + (MR.isLegacyAdmin() ? ' (حالياً شغال بوضع الانتقال)' : ''));
+    var fe = ''; try { fe = localStorage.getItem('mrstore_fbauth_err') || ''; } catch (e) { /* no-op */ }
+    if (fe) rows.push('⚠️ آخر خطأ في تسجيل Firebase Auth: ' + fe + (/invalid-credential|audience|operation-not-allowed|unauthorized-domain/.test(fe) ? ' — غالباً لازم تضيف الـ Client ID في Safelist وتفعّل Google في Authentication (راجع الدليل)' : ''));
     try { await db().ref('inventory').once('value'); ok(true, 'قراءة المخزون'); } catch (e) { ok(false, 'قراءة المخزون'); }
     try { await db().ref('staff').once('value'); ok(true, 'قراءة الموظفين (قواعد الأمان مفعّلة)'); } catch (e) { ok(false, 'قراءة الموظفين مرفوضة (طبيعي لغير المالك أو القواعد لسه مش منشورة)'); }
     ok(!MR.config.requireFirebaseAuth, 'وضع الانتقال: ' + (MR.config.requireFirebaseAuth ? 'مقفول (Auth إجباري)' : 'مفتوح (غيّر requireFirebaseAuth=true بعد نشر القواعد)'));

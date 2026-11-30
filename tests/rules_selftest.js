@@ -68,5 +68,20 @@ t('return request when delivered', sim.checkWrite(Object.assign(T(), { orders: {
 t('ticket create with own uid', sim.checkWrite(T(), { 'tickets/t1': { uid: 'uidA', message: 'hi' } }, A), true);
 t('settings public read, manager write only', sim.checkRead(T(), 'settings/shipping', null, {}), true);
 t('settings write by random user denied', sim.checkWrite(T(), { 'settings/shipping': { enabled: true } }, A), false);
+
+const cm = (uid, extra = {}) => ({ id: 1, text: 'تعليق', userName: 'u', userEmail: 'a@t.com', uid, ts: 1, ...extra });
+t('comment: create own', sim.checkWrite(T(), { 'comments/2/c1': cm('uidA') }, A), true);
+t('comment: cannot forge another uid', sim.checkWrite(T(), { 'comments/2/c1': cm('uidB') }, A), false);
+t('comment: cannot self-add a store reply', sim.checkWrite(T(), { 'comments/2/c1': cm('uidA', { reply: { text: 'x', ts: 1 } }) }, A), false);
+t('comment: text too long rejected', sim.checkWrite(T(), { 'comments/2/c1': cm('uidA', { text: 'x'.repeat(301) }) }, A), false);
+t('comment: owner edits own text', sim.checkWrite(Object.assign(T(), { comments: { 2: { c1: cm('uidA') } } }), { 'comments/2/c1/text': 'جديد', 'comments/2/c1/edited': 5 }, A), true);
+t("comment: other user can't edit", sim.checkWrite(Object.assign(T(), { comments: { 2: { c1: cm('uidA') } } }), { 'comments/2/c1/text': 'hack' }, B), false);
+t('comment: owner cannot write the reply field', sim.checkWrite(Object.assign(T(), { comments: { 2: { c1: cm('uidA') } } }), { 'comments/2/c1/reply': { text: 'fake', ts: 1 } }, A), false);
+t('comment: support staff replies', sim.checkWrite(Object.assign(T(), { comments: { 2: { c1: cm('uidA') } } }), { 'comments/2/c1/reply': { text: 'شكراً', ts: 2 } }, U('uidSup', 's@t.com')), false);
+t('comment: owner(admin) replies', sim.checkWrite(Object.assign(T(), { comments: { 2: { c1: cm('uidA') } } }), { 'comments/2/c1/reply': { text: 'شكراً', ts: 2 } }, U('uidO', OWNER)), true);
+t('comment: owner deletes own', sim.checkWrite(Object.assign(T(), { comments: { 2: { c1: cm('uidA') } } }), { 'comments/2/c1': null }, A), true);
+t("comment: can't delete someone else's", sim.checkWrite(Object.assign(T(), { comments: { 2: { c1: cm('uidA') } } }), { 'comments/2/c1': null }, B), false);
+t('comment: admin deletes any', sim.checkWrite(Object.assign(T(), { comments: { 2: { c1: cm('uidA') } } }), { 'comments/2/c1': null }, U('uidO', OWNER)), true);
+t('comment: public read', sim.checkRead(T(), 'comments/2', null, {}), true);
 const errs = [...new Set(global.__ruleErrors || [])]; console.log('expression runtime errors:', errs.length); errs.slice(0, 8).forEach(e => console.log('  ', e));
 console.log(`\n${pass}/${pass + fail} passed`); process.exit(fail ? 1 : 0);

@@ -10,6 +10,7 @@ const BASE = () => ({ products: PRODUCTS, inventory: { '1': { total: 5, v: { 'M|
   reviews: [{ id: 11, prodId: 1, userName: 'x', rating: 5, text: 'good', userEmail: 'other@t.com', uid: 'uid_other_t_com' }],
   orders: { oOther: { id: 5, name: 'غيري', phone: '010', city: 'c', address: 'secret address', items: [{ id: 2, name: 't', price: 250, qty: 1 }], total: 250, status: 'delivered', uid: 'uid_other_t_com', customerAuthId: 'other@t.com' },
             oLegacy: { id: 6, name: 'قديم', phone: '010', city: 'c', address: 'old addr', items: [{ id: 2, qty: 1 }], total: 250, status: 'delivered', customerAuthId: 'cust@t.com', history: { h: { status: 'delivered', ts: Date.now() - 86400000 } } } },
+  comments: { 1: { otherC: { id: 3, text: 'تعليق غيري', userName: 'x', userEmail: 'other@t.com', uid: 'uid_other_t_com', ts: 3 } } },
   staff: { uid_inv_t_com: { role: 'inventory', email: 'inv@t.com' }, uid_ord_t_com: { role: 'orders', email: 'ord@t.com' } } });
 async function boot(email, tree) {
   const h = await launch(ROOT, { rules: true });
@@ -71,6 +72,19 @@ const denied = (page) => page.evaluate(() => __fb.denied.slice());
   ok('ATTACK: write to banner → denied', await attack("firebase.database().ref('banner').set({ title: 'hacked' })") === 'DENIED');
   ok('ATTACK: forge an order for another uid → denied', await attack("firebase.database().ref('orders/oFake').set({ id: 9, name: 'x', phone: '1', city: 'c', address: 'aaaaaa', items: [], total: 1, status: 'pending', uid: 'uid_other_t_com' })") === 'DENIED');
   ok('ATTACK: activity log forge by customer → denied', await attack("firebase.database().ref('activityLog/x').set({ ts: 1, action: 'x' })") === 'DENIED');
+
+  // ---- comments under real rules ----
+  await page.evaluate(() => openProductDetail(1)); await page.waitForTimeout(400);
+  await page.evaluate(() => { document.getElementById('mrCmtText').value = 'تعليق تحت القواعد'; document.getElementById('mrCmtSend').click(); }); await page.waitForTimeout(700);
+  const cmtKey = await page.evaluate(() => { const c = Object.entries(__fb.get('comments/1') || {}).find(([k, v]) => v.text === 'تعليق تحت القواعد'); return c && c[0]; });
+  ok('REAL RULES: customer can post a product comment', !!cmtKey, JSON.stringify(await denied(page)));
+  await page.evaluate((k) => { MRC.editComment(k); }, cmtKey); await page.waitForTimeout(200);
+  await page.evaluate(() => { document.getElementById('mrCmtEdit').value = 'معدّل'; document.getElementById('mrAdmSave').click(); }); await page.waitForTimeout(500);
+  ok('REAL RULES: customer can edit own comment', await page.evaluate((k) => __fb.get('comments/1/' + k + '/text') === 'معدّل', cmtKey), JSON.stringify(await denied(page)));
+  ok("ATTACK: customer forges a store reply → denied", await attack(`firebase.database().ref('comments/1/${cmtKey}/reply').set({ text: 'fake store reply', ts: 1 })`) === 'DENIED');
+  ok("ATTACK: customer deletes another user's comment → denied", await attack("firebase.database().ref('comments/1/otherC').remove()") === 'DENIED');
+  await page.evaluate((k) => MRC.deleteComment(k), cmtKey); await page.waitForTimeout(500);
+  ok('REAL RULES: customer can delete own comment', await page.evaluate((k) => !__fb.get('comments/1/' + k), cmtKey), JSON.stringify(await denied(page)));
   ok('customer flow: no JS errors', h.errors.length === 0, JSON.stringify(h.errors.slice(0, 3)));
   await h.browser.close();
 

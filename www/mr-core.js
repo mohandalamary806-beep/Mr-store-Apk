@@ -18,6 +18,10 @@
     /* false = مرحلة الانتقال: لو Firebase Auth فشل، العميل يقدر يكمل بالوضع القديم.
        غيّرها لـ true بعد ما تنشر قواعد الأمان وتتأكد إن الدخول شغال. */
     requireFirebaseAuth: false,
+    /* مرحلة الانتقال: لو Firebase Auth ما اكتملش لحساب المالك (مثلاً لسه ما ضفتش الـ Client ID في Safelist)،
+       لوحة التحكم بتفضل شغالة زي زمان بإيميل المالك. ده تحكم في الواجهة بس — مش حماية.
+       الحماية الحقيقية = قواعد قاعدة البيانات + Firebase Auth. بيتقفل تلقائياً لما requireFirebaseAuth = true. */
+    legacyAdminFallback: true,
     /* ملاحظة: الإيميلات دي مش سر. بتُستخدم لتحديد صلاحية المالك في الواجهة،
        ونفس الإيميلات مكتوبة في القواعد (الخادم هو اللي بيحكم). */
     ownerEmails: ['mrstore010011@gmail.com', 'mohandalamary806@gmail.com'],
@@ -203,12 +207,26 @@
   var readyResolve;
   auth.ready = new Promise(function (r) { readyResolve = r; });
 
+  /* ---- وضع الانتقال (بدون Firebase Auth): المالك بإيميله زي النسخة القديمة ---- */
+  function localUser() { try { return JSON.parse(localStorage.getItem('mrstore_user_data')); } catch (e) { return null; } }
+  function legacyRole() {
+    if (!MR.config.legacyAdminFallback || MR.config.requireFirebaseAuth || auth.uid) return null;
+    var u = localUser(), em = u && String(u.email || '').toLowerCase();
+    return em && MR.config.ownerEmails.indexOf(em) > -1 ? 'owner' : null;
+  }
+  MR.legacyAdminFor = function (email, hasFirebaseUser) {
+    return !!(MR.config.legacyAdminFallback && !MR.config.requireFirebaseAuth && !hasFirebaseUser && MR.config.ownerEmails.indexOf(String(email || '').toLowerCase()) > -1);
+  };
+  MR.role = function () { return auth.role || legacyRole(); };
+  MR.isLegacyAdmin = function () { return !auth.role && !!legacyRole(); };
+  MR.who = function () { var u = localUser(); return auth.email || (u && u.email) || null; };   /* لحقول "by" في السجلات */
+  MR.adminEmail = function () { return MR.isAdmin() ? MR.who() : null; };
   MR.can = function (perm) {
-    var r = auth.role; if (!r) return false;
+    var r = MR.role(); if (!r) return false;
     var list = PERMS[r] || [];
     return list.indexOf('*') > -1 || list.indexOf(perm) > -1;
   };
-  MR.isAdmin = function () { return !!auth.role; };
+  MR.isAdmin = function () { return !!MR.role(); };
   MR.userKey = function (email) { return auth.uid || MR.emailKey(email); };
 
   async function resolveRole(user) {
@@ -252,11 +270,13 @@
     try {
       var cred = firebase.auth.GoogleAuthProvider.credential(idToken);
       var res = await firebase.auth().signInWithCredential(cred);
+      try { localStorage.removeItem('mrstore_fbauth_err'); } catch (e2) { /* no-op */ }
       await onUser(res.user);
       return res.user;
     } catch (e) {
       console.warn('MR: Firebase Auth (Google) failed:', e && e.code, e && e.message);
       auth.lastError = e;
+      try { localStorage.setItem('mrstore_fbauth_err', String((e && e.code) || 'unknown')); } catch (e2) { /* no-op */ }
       return null;
     }
   };
@@ -281,7 +301,7 @@
     try {
       if (!MR.isAdmin() || !window.firebase) return;
       var ref = firebase.database().ref('activityLog').push();
-      ref.set({ ts: Date.now(), by: auth.email || null, uid: auth.uid || null, role: auth.role || null, action: String(action), target: target == null ? null : String(target).slice(0, 120), detail: detail || null }).catch(function () {});
+      ref.set({ ts: Date.now(), by: MR.who(), uid: auth.uid || null, role: MR.role() || null, action: String(action), target: target == null ? null : String(target).slice(0, 120), detail: detail || null }).catch(function () {});
     } catch (e) { /* السجل مش لازم يوقف العملية الأصلية */ }
   };
 

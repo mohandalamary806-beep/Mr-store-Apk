@@ -126,6 +126,19 @@ const rules = {
         '.validate': "newData.child('rating').isNumber() && newData.child('rating').val() >= 1 && newData.child('rating').val() <= 5 && newData.child('text').isString() && newData.child('text').val().length <= 600 && newData.child('id').isNumber()"
       }
     },
+    /* تعليقات المنتجات: comments/{productId}/{commentKey}. صاحب التعليق يعدّل النص ويحذفه؛ الرد من الإدارة بس. */
+    comments: {
+      '$pid': {
+        '.read': true,
+        '$cid': {
+          '.write': `${canReviews} || (${signedIn} && ((!data.exists() && newData.child('uid').val() === auth.uid && !newData.hasChild('reply')) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || (${verified} && data.child('userEmail').val() === auth.token.email)))))`,
+          '.validate': "newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 300 && newData.child('ts').isNumber()",
+          text: { '.write': `${signedIn} && (data.parent().child('uid').val() === auth.uid || (${verified} && data.parent().child('userEmail').val() === auth.token.email)) && newData.isString() && newData.val().length <= 300` },
+          edited: { '.write': `${signedIn} && (data.parent().child('uid').val() === auth.uid || (${verified} && data.parent().child('userEmail').val() === auth.token.email))` },
+          reply: { '.write': canReviews }
+        }
+      }
+    },
     siteReviews: {
       '.read': true,
       '$rid': { '.write': `${canReviews} || (${signedIn} && ((!data.exists()) || data.child('uid').val() === auth.uid || (${verified} && data.child('userEmail').val() === auth.token.email)))`, '.validate': "newData.child('text').isString() && newData.child('text').val().length <= 600" }

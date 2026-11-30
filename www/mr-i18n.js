@@ -16,6 +16,20 @@
 
   /* ---------------- القاموس (مفتاح = النص العربي بالظبط) ---------------- */
   var DICT = {
+"التعليقات": "Comments",
+"اكتب تعليقك…": "Write your comment…",
+"نشر التعليق": "Post comment",
+"لا توجد تعليقات بعد — كن أول من يعلّق": "No comments yet — be the first to comment",
+"رد المتجر": "Store reply",
+"تعديل الرد": "Edit reply",
+"معدّل": "edited",
+"تعديل التعليق": "Edit comment",
+"سجّل دخولك الأول عشان تعلّق": "Log in first to comment",
+"اكتب تعليق أطول شوية": "Write a slightly longer comment",
+"تم نشر تعليقك ✓": "Your comment was posted ✓",
+"اكتب الرد… (سيبه فاضي لحذف الرد)": "Write the reply… (leave empty to delete the reply)",
+"سجّل دخولك الأول لعرض النقاط": "Log in first to view your points",
+"الخادم رفض الحفظ: Firebase Auth مش مفعّل لحسابك (راجع أدوات النظام ← فحص)": "The server refused to save: Firebase Auth isn't enabled for your account (see System tools → Check)",
 "المقاس": "Size",
 "اللون": "Color",
 "ملغية": "Cancelled",
@@ -690,6 +704,9 @@
 };
   /* عبارات فيها أرقام/أسماء متغيرة: {n} رقم، {s} نص */
   var PATTERNS = [
+["التعليقات ({n})", "Comments ({n})"],
+["رد المتجر على {s}", "Store reply to {s}"],
+["{s} · معدّل", "{s} · edited"],
 ["{n} ج.م", "EGP {n}"],
 ["{n} جنيه", "EGP {n}"],
 ["{n} ج", "EGP {n}"],

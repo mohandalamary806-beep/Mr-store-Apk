@@ -3683,6 +3683,7 @@ body.mr-cart-view #cartDrawer .drawer-foot{flex:0 0 auto}
 const STORE_WHATSAPP_NUMBER = "01027883297";
 const GOOGLE_CLIENT_ID = "443646227114-vbstcio2leo5l5ene86mtmd9cv6djdln.apps.googleusercontent.com";
 /* صلاحية الأدمن بقت بتتحقق من Firebase Auth (Token/Claims/سجل staff) — مفيش كلمة مرور في الكود. */
+const ADMIN_SETTINGS_EMAIL = 'mohandalamary806@gmail.com'; /* حساب لوحة التحكم داخل الإعدادات (زي النسخة القديمة) */
 const ADMIN_EMAIL_KEY = 'mrstore_admin_google_email'; /* مفتاح قديم: بيتمسح بس */
 try { localStorage.removeItem(ADMIN_EMAIL_KEY); sessionStorage.removeItem('mrstore_admin_auth'); } catch(e) {}
 const USER_AUTH_KEY = 'mrstore_user_data';
@@ -3809,7 +3810,7 @@ async function mrWrite(promiseFactory, label) {
       return { ok: false, pending: true };
     }
     const denied = e && /PERMISSION_DENIED/i.test(String(e.code || e.message));
-    showToast(denied ? 'مش مسموح لحسابك بالعملية دي' : 'تعذر الحفظ — تأكد من الاتصال وحاول تاني', 'err');
+    showToast(denied ? (MR.isLegacyAdmin() ? 'الخادم رفض الحفظ: Firebase Auth مش مفعّل لحسابك (راجع أدوات النظام ← فحص)' : 'مش مسموح لحسابك بالعملية دي') : 'تعذر الحفظ — تأكد من الاتصال وحاول تاني', 'err');
     console.warn('write failed:', label, e);
     return { ok: false, error: e };
   }
@@ -4498,7 +4499,8 @@ function openSettingsModal(fromNavigation = false) {
   _renderFramePicker(user);
 
   // إظهار لوحة التحكم داخل الإعدادات لحساب الإدارة المحدد فقط.
-  const adminSettingsVisible = MR.isAdmin();
+  /* لوحة التحكم في الإعدادات: حساب الإدارة المحدد (زي زمان) أو أي موظف متحقق منه من Firebase */
+  const adminSettingsVisible = MR.isAdmin() && (!!MR.auth.role || String(user.email || '').trim().toLowerCase() === ADMIN_SETTINGS_EMAIL);
   const adminSettingsSection = document.getElementById('mrAdminSettingsSection');
   const adminSettingsDivider = document.getElementById('mrAdminSettingsDivider');
   if (adminSettingsSection) adminSettingsSection.style.display = adminSettingsVisible ? '' : 'none';
@@ -4527,7 +4529,7 @@ function closeSettingsModal(skipNavigation = false) {
 
 function openAdminFromSettings() {
   const user = getUserData();
-  if (!MR.isAdmin()) {
+  if (!MR.isAdmin() || !(MR.auth.role || String(user && user.email || '').trim().toLowerCase() === ADMIN_SETTINGS_EMAIL)) {
     showToast('هذا القسم مخصص لحسابات الإدارة فقط');
     return;
   }
@@ -4737,7 +4739,7 @@ document.getElementById('addProductForm').addEventListener('submit', async e => 
   const res = await mrWrite(() => dbMultiUpdate({
     ['products/' + newProduct._key]: stripKey(newProduct),
     ['inventory/' + newProduct._key]: { total: stock },
-    ['inventoryLog/' + invLogKey]: { ts: Date.now(), pid: newProduct._key, delta: stock, after: stock, reason: 'initial', by: MR.auth.email || null }
+    ['inventoryLog/' + invLogKey]: { ts: Date.now(), pid: newProduct._key, delta: stock, after: stock, reason: 'initial', by: MR.who() }
   }, 'addProduct'), 'addProduct');
   if (!res.ok && !res.pending) return;
   PRODUCTS.unshift(newProduct);
@@ -4852,7 +4854,7 @@ document.getElementById('editProductForm').addEventListener('submit', async e =>
     img: upE.img, thumb: upE.thumb || null,
     images: upE.images,
     description, material, origin, care,
-    updatedAt: Date.now(), updatedBy: MR.auth.email || null
+    updatedAt: Date.now(), updatedBy: MR.who()
   };
   const pk = recKey(cur);
   const updates = {};
@@ -4862,7 +4864,7 @@ document.getElementById('editProductForm').addEventListener('submit', async e =>
   if (Number(before) !== Number(stock) || !INVENTORY[pk]) {
     updates['inventory/' + pk + '/total'] = stock;
     const lk = firebase.database().ref('inventoryLog').push().key;
-    updates['inventoryLog/' + lk] = { ts: Date.now(), pid: pk, delta: stock - Number(before), after: stock, reason: 'admin-edit', by: MR.auth.email || null };
+    updates['inventoryLog/' + lk] = { ts: Date.now(), pid: pk, delta: stock - Number(before), after: stock, reason: 'admin-edit', by: MR.who() };
   }
   const res = await mrWrite(() => dbMultiUpdate(updates, 'editProduct'), 'editProduct');
   if (!res.ok && !res.pending) return;
@@ -5874,13 +5876,14 @@ async function submitOrder(order) {
 
     /* استبدال النقاط: خصم الرصيد جوه نفس العملية الذرية (القاعدة بتتأكد إن الخصم = pointsUsed في الطلب) */
     if (order.pointsUsed > 0) {
-      if (!MR.auth.uid) return { status: 'failed', reason: 'points' };
+      const ptKey = window.MRC ? MRC.myKey() : MR.auth.uid;
+      if (!ptKey) return { status: 'failed', reason: 'points' };
       let bal = 0;
-      try { bal = Number((await MR.withTimeout(db.ref('points/' + MR.auth.uid + '/balance').once('value'), T, 'points')).val()) || 0; }
+      try { bal = Number((await MR.withTimeout(db.ref('points/' + ptKey + '/balance').once('value'), T, 'points')).val()) || 0; }
       catch (e) { if (isTimeout(e)) return { status: 'pending', reason: 'offline' }; }
       if (bal < order.pointsUsed) return { status: 'failed', reason: 'points' };
-      updates[`points/${MR.auth.uid}/balance`] = bal - order.pointsUsed;
-      updates[`points/${MR.auth.uid}/lastOrder`] = key;
+      updates[`points/${ptKey}/balance`] = bal - order.pointsUsed;
+      updates[`points/${ptKey}/lastOrder`] = key;
     }
 
     /* وضع الانتقال: خصم المخزون القديم بـ transaction (مع تراجع لو حصل فشل) */
@@ -6010,7 +6013,7 @@ async function mrResumePendingOrders() {
 MR.on('net:online', () => { setTimeout(mrResumePendingOrders, 500); });
 
 /* ============ ADMIN LOGIC (تم إضافتها وتفعيلها) ============ */
-function getAdminGoogleEmail() { return MR.isAdmin() ? MR.auth.email : null; }
+function getAdminGoogleEmail() { return MR.adminEmail(); }
 
 function updateAdminNavVisibility() {
   const isAd = isAdminAuthed();
@@ -6031,7 +6034,7 @@ function openAdminDashboard() {
   document.getElementById('adminLoginWrap').style.display = 'none';
   document.getElementById('adminDashboard').style.display = 'block';
   const email = getAdminGoogleEmail();
-  document.getElementById('adminAuthedAs').textContent = email ? `مسجل كـ: ${email} (${MR.auth.role})` : '';
+  document.getElementById('adminAuthedAs').textContent = email ? `مسجل كـ: ${email} (${MR.role()}${MR.isLegacyAdmin() ? ' — وضع الانتقال' : ''})` : '';
   updateAdminNavVisibility();
   loadAdminData();
 }
@@ -6229,7 +6232,7 @@ async function restoreStockForOrder(order) {
       const vm = (order.qtyByVariant && order.qtyByVariant[pid]) || {};
       for (const vk of Object.keys(vm)) await db.ref(`inventory/${pid}/v/${vk}`).transaction(c => (typeof c === 'number' ? c + vm[vk] : c));
       const lk = db.ref().push().key;
-      await db.ref('inventoryLog/' + lk).set({ ts: Date.now(), pid, delta: q, after: t.snapshot.val(), reason: 'order-cancelled', orderKey: order._key, by: MR.auth.email || null });
+      await db.ref('inventoryLog/' + lk).set({ ts: Date.now(), pid, delta: q, after: t.snapshot.val(), reason: 'order-cancelled', orderKey: order._key, by: MR.who() });
     }
     ORDERS = ORDERS.map(o => o._key === order._key ? { ...o, stockRestored: true } : o);
     renderAdminOrders();
@@ -6259,14 +6262,14 @@ async function changeOrderStatus(orderKey, status) {
   const updates = {
     ['orders/' + orderKey + '/status']: status,
     ['orders/' + orderKey + '/updatedAt']: ts,
-    ['orders/' + orderKey + '/updatedBy']: MR.auth.email || null,
-    ['orders/' + orderKey + '/history/' + hk]: { status, ts, by: MR.auth.email || null }
+    ['orders/' + orderKey + '/updatedBy']: MR.who(),
+    ['orders/' + orderKey + '/history/' + hk]: { status, ts, by: MR.who() }
   };
   const wr = await mrWrite(() => dbMultiUpdate(updates, 'orderStatus'), 'orderStatus');
   if (!wr.ok && !wr.pending) return;
   MR.activity('order.status', '#' + order.id, { from: normStatus(order.status), to: status });
   if (window.MRC) { if (status === 'delivered') MRC.onDelivered(order); if (status === 'cancelled') MRC.onCancelled(order); }
-  ORDERS = ORDERS.map(o => o._key === orderKey ? {...o, status, updatedAt: ts, history: { ...(o.history || {}), [hk]: { status, ts, by: MR.auth.email || null } }, ...(status === 'cancelled' ? { cancelledBy: 'admin', cancelledAt: new Date().toLocaleString('ar-EG') } : {}) } : o);
+  ORDERS = ORDERS.map(o => o._key === orderKey ? {...o, status, updatedAt: ts, history: { ...(o.history || {}), [hk]: { status, ts, by: MR.who() } }, ...(status === 'cancelled' ? { cancelledBy: 'admin', cancelledAt: new Date().toLocaleString('ar-EG') } : {}) } : o);
   if (status === 'cancelled') { dbUpdateRecord('orders', order, { cancelledBy: 'admin', cancelledAt: new Date().toLocaleString('ar-EG'), cancelledTs: ts }).catch(() => {}); restoreStockForOrder(ORDERS.find(o => o._key === orderKey)); }
   renderAdminOrders(); updateAdminStats();
   showToast('تم تحديث حالة الطلب ✓');
@@ -6934,10 +6937,10 @@ async function handleCredentialResponse(response) {
       return;
     }
     const email = (fbUser && fbUser.email) || payload.email;
-    const isAdminEmail = MR.isAdmin();
-    if (!fbUser && MR.config.ownerEmails.includes(String(payload.email).toLowerCase())) {
-      console.warn('MR: Firebase Auth لم يكتمل — لن تُفتح لوحة الإدارة. راجع firebase/README_FIREBASE_AR.md (إضافة Client ID).');
-      showToast('لوحة الإدارة محتاجة تفعيل Firebase Authentication (راجع الدليل)', 'info');
+    /* مدير: بالتحقق من Firebase، أو (وضع الانتقال) بإيميل المالك لو Firebase Auth لسه ما اكتملش */
+    const isAdminEmail = MR.isAdmin() || MR.legacyAdminFor(email, !!fbUser);
+    if (!fbUser && isAdminEmail) {
+      console.warn('MR: Firebase Auth لم يكتمل — لوحة الإدارة شغالة بوضع الانتقال. راجع firebase/README_FIREBASE_AR.md (Safelist للـ Client ID).');
     }
 
     // جلب بروفايل المستخدم من Firebase/localStorage

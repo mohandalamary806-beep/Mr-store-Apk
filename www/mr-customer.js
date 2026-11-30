@@ -11,6 +11,9 @@
   var $ = function (id) { return document.getElementById(id); };
   var db = function () { return firebase.database(); };
   var uidOr = function () { var u = getUserData(); return MR.auth.uid || (u && u.email ? MR.emailKey(u.email) : null); };
+  /* مفتاح العميل: uid لو Firebase Auth شغال، وإلا مفتاح الإيميل (وضع الانتقال) — عشان النقاط والتذاكر تشتغل في الحالتين */
+  MRC.myKey = function () { var u = getUserData(); return u && u.email ? MR.userKey(u.email) : (MR.auth.uid || null); };
+  MRC.ptKey = function (order) { return order.uid || (order.customerAuthId && /@/.test(order.customerAuthId) ? MR.emailKey(order.customerAuthId) : null); };
   var fmtT = function (ts) { return typeof fmtTs === 'function' ? fmtTs(ts) : new Date(Number(ts)).toLocaleString('ar-EG'); };
 
   /* ---------------------------------------------------------------
@@ -36,14 +39,16 @@
   MRC.usePoints = false;
   MRC.pointsFor = function (amount) { var c = MRC.pointsCfg(); return c.enabled ? Math.floor(Math.max(0, amount) / c.earnPerEgp) : 0; };
   MRC.startPointsListeners = function () {
-    if (!MR.auth.uid || MRC._ptRef === MR.auth.uid) return;
-    MRC._ptRef = MR.auth.uid;
-    db().ref('points/' + MR.auth.uid + '/balance').on('value', function (s) { MRC.balance = Number(s.val()) || 0; MRC.renderCheckoutExtras(); }, function () {});
+    var k = MRC.myKey();
+    if (!k || MRC._ptRef === k) return;
+    if (MRC._ptRef) { try { db().ref('points/' + MRC._ptRef + '/balance').off(); } catch (e) { /* no-op */ } }
+    MRC._ptRef = k; MRC.balance = 0;
+    db().ref('points/' + k + '/balance').on('value', function (s) { MRC.balance = Number(s.val()) || 0; MRC.renderCheckoutExtras(); }, function () {});
   };
   /* بنحسب أقصى خصم نقاط مسموح وقت الدفع */
   MRC.pointsDiscountFor = function (afterCoupon) {
     var c = MRC.pointsCfg();
-    if (!c.enabled || !MRC.usePoints || !MR.auth.uid || MRC.balance < c.minRedeem) return { used: 0, discount: 0 };
+    if (!c.enabled || !MRC.usePoints || !MRC.myKey() || MRC.balance < c.minRedeem) return { used: 0, discount: 0 };
     var maxByAmount = Math.floor(afterCoupon / c.redeemValue);
     var used = Math.max(0, Math.min(MRC.balance, maxByAmount));
     return { used: used, discount: Math.round(used * c.redeemValue * 100) / 100 };
@@ -56,12 +61,13 @@
   MRC.onDelivered = async function (order) {
     try {
       if (!MR.can('orders') || !order || order.status === 'cancelled') return;
-      if (order.uid && await claimOnce(order, 'pointsAwarded')) {
+      var pk = MRC.ptKey(order);
+      if (pk && await claimOnce(order, 'pointsAwarded')) {
         var n = MRC.pointsFor(Math.max(0, MR.num(order.total) - MR.num(order.shipping)));
         if (n > 0) {
-          await db().ref('points/' + order.uid + '/balance').transaction(function (c) { return (Number(c) || 0) + n; });
-          await db().ref('points/' + order.uid + '/lifetime').transaction(function (c) { return (Number(c) || 0) + n; });
-          await db().ref('points/' + order.uid + '/ledger').push({ ts: Date.now(), delta: n, reason: 'order', orderKey: order._key, orderId: order.id });
+          await db().ref('points/' + pk + '/balance').transaction(function (c) { return (Number(c) || 0) + n; });
+          await db().ref('points/' + pk + '/lifetime').transaction(function (c) { return (Number(c) || 0) + n; });
+          await db().ref('points/' + pk + '/ledger').push({ ts: Date.now(), delta: n, reason: 'order', orderKey: order._key, orderId: order.id });
         }
       }
       if (await claimOnce(order, 'statsCounted')) {
@@ -72,18 +78,20 @@
   MRC.onRefund = async function (order) {
     try {
       if (!MR.can('orders') || !order) return;
-      if (order.uid && order.pointsAwarded && await claimOnce(order, 'pointsReversed')) {
+      var rk = MRC.ptKey(order);
+      if (rk && order.pointsAwarded && await claimOnce(order, 'pointsReversed')) {
         var n = MRC.pointsFor(Math.max(0, MR.num(order.total) - MR.num(order.shipping)));
-        if (n > 0) { await db().ref('points/' + order.uid + '/balance').transaction(function (c) { return Math.max(0, (Number(c) || 0) - n); }); await db().ref('points/' + order.uid + '/ledger').push({ ts: Date.now(), delta: -n, reason: 'refund', orderKey: order._key, orderId: order.id }); }
+        if (n > 0) { await db().ref('points/' + rk + '/balance').transaction(function (c) { return Math.max(0, (Number(c) || 0) - n); }); await db().ref('points/' + rk + '/ledger').push({ ts: Date.now(), delta: -n, reason: 'refund', orderKey: order._key, orderId: order.id }); }
       }
     } catch (e) { console.warn('onRefund', e); }
   };
   MRC.onCancelled = async function (order) {      /* رجّع النقاط المستخدمة في طلب اتلغى */
     try {
-      if (!MR.can('orders') || !order || !order.uid || !MR.num(order.pointsUsed)) return;
+      var ck = order && MRC.ptKey(order);
+      if (!MR.can('orders') || !order || !ck || !MR.num(order.pointsUsed)) return;
       if (await claimOnce(order, 'pointsRestored')) {
-        await db().ref('points/' + order.uid + '/balance').transaction(function (c) { return (Number(c) || 0) + MR.num(order.pointsUsed); });
-        await db().ref('points/' + order.uid + '/ledger').push({ ts: Date.now(), delta: MR.num(order.pointsUsed), reason: 'cancel-restore', orderKey: order._key, orderId: order.id });
+        await db().ref('points/' + ck + '/balance').transaction(function (c) { return (Number(c) || 0) + MR.num(order.pointsUsed); });
+        await db().ref('points/' + ck + '/ledger').push({ ts: Date.now(), delta: MR.num(order.pointsUsed), reason: 'cancel-restore', orderKey: order._key, orderId: order.id });
       }
     } catch (e) { console.warn('onCancelled', e); }
   };
@@ -116,9 +124,9 @@
     var cfg = MR.shipping;
     if (cfg && cfg.enabled) rows.push(row('الشحن', t.shipping ? money(t.shipping) : 'مجاني'));
     var ptsBlock = '';
-    if (c.enabled && MR.auth.uid && MRC.balance >= c.minRedeem) {
+    if (c.enabled && MRC.myKey() && MRC.balance >= c.minRedeem) {
       ptsBlock = '<label style="display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.84rem;font-weight:700;"><input type="checkbox" id="mrUsePts" ' + (MRC.usePoints ? 'checked' : '') + '> استخدم نقاطي (' + MRC.balance + ' نقطة ≈ ' + money(Math.floor(MRC.balance * c.redeemValue)) + ')</label>';
-    } else if (c.enabled && MR.auth.uid) {
+    } else if (c.enabled && MRC.myKey()) {
       ptsBlock = '<div style="font-size:.78rem;color:var(--ink-soft);margin:6px 0;">نقاطك: ' + MRC.balance + ' (الحد الأدنى للاستبدال ' + c.minRedeem + ')</div>';
     }
     box.innerHTML = rows.join('') + ptsBlock;
@@ -265,8 +273,8 @@
   var STORE_WA = (typeof STORE_WHATSAPP_NUMBER !== 'undefined') ? STORE_WHATSAPP_NUMBER : '';
   MRC.tickets = [];
   MRC.startTicketsListener = function () {
-    if (!MR.auth.uid || MRC._tkUid === MR.auth.uid) return; MRC._tkUid = MR.auth.uid;
-    var q = db().ref('tickets').orderByChild('uid').equalTo(MR.auth.uid);
+    var k = MRC.myKey(); if (!k || MRC._tkUid === k) return; MRC._tkUid = k;
+    var q = db().ref('tickets').orderByChild('uid').equalTo(k);
     q.on('value', function (s) { var l = []; s.forEach(function (c) { var v = c.val(); v._key = c.key; l.push(v); }); l.sort(function (a, b) { return b.createdAt - a.createdAt; }); MRC.tickets = l; if ($('mrTicketList')) $('mrTicketList').innerHTML = ticketsHTML(); }, function () {});
   };
   var TL = { open: 'مفتوحة', in_progress: 'جاري المتابعة', closed: 'مغلقة' };
@@ -297,8 +305,8 @@
         var subj = $('mrTkSubj').value.trim(), msg = $('mrTkMsg').value.trim();
         if (!subj && !msg) return true;
         if (subj.length < 3 || msg.length < 5) { showToast('اكتب الموضوع والرسالة', 'err'); return false; }
-        var id = String(Date.now()), t = { id: id, ref: 'TK-' + id.slice(-6), uid: MR.auth.uid || null, email: u.email || '', name: u.name || '', subject: subj, message: msg, orderId: o ? o.id : null, orderKey: o ? o._key : null, status: 'open', createdAt: Date.now() };
-        if (!t.uid) { showToast('سجّل خروج وادخل تاني عشان تبعت تذكرة', 'err'); return false; }
+        var id = String(Date.now()), t = { id: id, ref: 'TK-' + id.slice(-6), uid: MRC.myKey(), email: u.email || '', name: u.name || '', subject: subj, message: msg, orderId: o ? o.id : null, orderKey: o ? o._key : null, status: 'open', createdAt: Date.now() };
+        if (!t.uid) { showToast('سجّل دخولك الأول', 'err'); return false; }
         var r = await mrWrite(function () { return MR.track(db().ref('tickets/' + id).set(t), 'ticket'); }, 'ticket');
         if (!r.ok && !r.pending) return false;
         showToast('تم إرسال تذكرتك ' + t.ref + ' ✓', 'ok');
@@ -312,8 +320,8 @@
   var getWatch = function () { try { return JSON.parse(localStorage.getItem(watchKey())) || {}; } catch (e) { return {}; } };
   MRC.toggleWatch = function (pid) {
     var p = findProduct(pid); if (!p) return; var w = getWatch(), k = String(pid);
-    if (w[k]) { delete w[k]; if (MR.auth.uid) db().ref('watchers/' + k + '/' + MR.auth.uid).remove().catch(function () {}); showToast('تم إلغاء التنبيه', 'info'); }
-    else { w[k] = { price: Number(p.price), inStock: stockOf(p) > 0, at: Date.now() }; if (MR.auth.uid) db().ref('watchers/' + k + '/' + MR.auth.uid).set({ price: Number(p.price), at: Date.now() }).catch(function () {}); showToast('هننبهك لو السعر نزل أو المنتج رجع 🔔', 'ok'); }
+    if (w[k]) { delete w[k]; if (MRC.myKey()) db().ref('watchers/' + k + '/' + MRC.myKey()).remove().catch(function () {}); showToast('تم إلغاء التنبيه', 'info'); }
+    else { w[k] = { price: Number(p.price), inStock: stockOf(p) > 0, at: Date.now() }; if (MRC.myKey()) db().ref('watchers/' + k + '/' + MRC.myKey()).set({ price: Number(p.price), at: Date.now() }).catch(function () {}); showToast('هننبهك لو السعر نزل أو المنتج رجع 🔔', 'ok'); }
     localStorage.setItem(watchKey(), JSON.stringify(w)); MRC.refreshWatchBtn(pid);
   };
   MRC.refreshWatchBtn = function (pid) { var b = $('mrWatchBtn'); if (b) b.textContent = getWatch()[String(pid)] ? '🔔 التنبيه شغّال — إلغاء' : '🔔 نبّهني لو السعر نزل أو المنتج رجع'; };
@@ -432,6 +440,8 @@
     }).filter(function (r) { return r.s > 0; }).sort(function (a, b) { return b.s - a.s; }).slice(0, 4).map(function (r) { return r.p; });
   };
   MRC.onProductOpen = function (p) {
+    MRC.injectCommentsTab(); MRC.attachComments(p.id);
+    var cb = $('mrCmtTabBtn'); if (cb) { cb.classList.remove('active'); }
     var sizesSec = $('pdSizesSection');
     if (sizesSec && !$('mrSizeGuideBtn')) { var b = document.createElement('button'); b.id = 'mrSizeGuideBtn'; b.type = 'button'; b.className = 'mr-ord-btn'; b.style.margin = '6px 0'; b.textContent = '📏 دليل المقاسات'; b.onclick = MRC.openSizeGuide; sizesSec.appendChild(b); }
     if (sizesSec) { var btn = $('mrSizeGuideBtn'); if (btn) btn.style.display = (p.sizes && p.sizes.length) ? '' : 'none'; }
@@ -476,8 +486,9 @@
     var first = body.querySelector('.settings-section'); first.after(sec);
   };
   MRC.showPoints = async function () {
-    var c = MRC.pointsCfg(); if (!MR.auth.uid) { showToast('سجّل دخول بحسابك لعرض النقاط', 'info'); return; }
-    var items = []; try { var s = await db().ref('points/' + MR.auth.uid + '/ledger').orderByChild('ts').limitToLast(15).once('value'); s.forEach(function (x) { items.push(x.val()); }); items.reverse(); } catch (e) { /* no-op */ }
+    var c = MRC.pointsCfg(); var pk = MRC.myKey(); if (!pk) { showToast('سجّل دخولك الأول لعرض النقاط', 'info'); return; }
+    MRC.startPointsListeners();
+    var items = []; try { var s = await db().ref('points/' + pk + '/ledger').orderByChild('ts').limitToLast(15).once('value'); s.forEach(function (x) { items.push(x.val()); }); items.reverse(); } catch (e) { /* no-op */ }
     MR.modal('⭐ نقاطي', '<div style="text-align:center;font-size:2rem;font-weight:800;color:var(--brass)">' + MRC.balance + '</div><p style="text-align:center;font-size:.82rem;color:var(--ink-soft)">بتكسب نقطة كل ' + c.earnPerEgp + ' ج.م بعد تسليم الطلب. كل نقطة بقيمة ' + c.redeemValue + ' ج.م (حد أدنى ' + c.minRedeem + ' نقطة).</p>' +
       (items.length ? '<table class="admin-table" style="width:100%"><tbody>' + items.map(function (i) { return '<tr><td>' + esc(fmtT(i.ts)) + '</td><td>' + (i.delta > 0 ? '+' : '') + MR.num(i.delta) + '</td><td>' + esc({ order: 'طلب', refund: 'مرتجع', 'cancel-restore': 'إلغاء طلب' }[i.reason] || i.reason) + '</td></tr>'; }).join('') + '</tbody></table>' : ''));
   };
@@ -499,9 +510,107 @@
   };
 
   /* ---------------------------------------------------------------
+     14) تعليقات المنتج (نص فقط، بدون تقييم) + رد المتجر
+     comments/{productId}/{commentKey}
+     --------------------------------------------------------------- */
+  var CMT_MAX = 300;
+  MRC.comments = [];
+  var cmtAvatar = function (c) {
+    var pic = MR.safeUrl(c.userPic || ''), ini = esc(String(c.userName || '?').trim().charAt(0).toUpperCase() || '?');
+    return pic ? '<img src="' + esc(pic) + '" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover;flex:0 0 auto">' :
+      '<span style="width:34px;height:34px;border-radius:50%;background:var(--denim,#5366DF);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;flex:0 0 auto">' + ini + '</span>';
+  };
+  var isMine = function (c) {
+    var u = getUserData(); if (!u) return false;
+    return (c.uid && MR.auth.uid && c.uid === MR.auth.uid) || (c.userEmail && u.email && c.userEmail === u.email);
+  };
+  MRC.renderComments = function () {
+    var box = $('mrCmtList'); if (!box) return;
+    var list = MRC.comments, canMod = MR.can('reviews') || MR.can('support');
+    var tab = $('mrCmtTabBtn'); if (tab) tab.textContent = 'التعليقات (' + list.length + ')';
+    if (window.MR && MR.i18n) MR.i18n.apply();
+    if (!list.length) { box.innerHTML = '<p style="color:var(--ink-soft);text-align:center;padding:14px 0">لا توجد تعليقات بعد — كن أول من يعلّق</p>'; return; }
+    box.innerHTML = list.map(function (c) {
+      var k = MR.jsArg(c._key);
+      var actions = [];
+      if (isMine(c)) actions.push('<button class="mr-ord-btn" onclick="MRC.editComment(' + k + ')">تعديل</button>');
+      if (isMine(c) || canMod) actions.push('<button class="mr-ord-btn mr-ord-danger" onclick="MRC.deleteComment(' + k + ')">حذف</button>');
+      if (canMod) actions.push('<button class="mr-ord-btn" onclick="MRC.replyComment(' + k + ')">' + (c.reply ? 'تعديل الرد' : 'رد المتجر') + '</button>');
+      return '<div class="mr-cmt" style="display:flex;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line)">' + cmtAvatar(c) +
+        '<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="font-size:.88rem">' + esc(c.userName || '') + '</b><small style="color:var(--ink-soft)">' + esc(fmtT(c.ts)) + (c.edited ? ' · معدّل' : '') + '</small></div>' +
+        '<div style="font-size:.9rem;line-height:1.7;white-space:pre-wrap;word-break:break-word;margin-top:2px">' + esc(c.text) + '</div>' +
+        (c.reply && c.reply.text ? '<div style="margin-top:6px;padding:8px 10px;border-radius:10px;background:#E8F0FB;border-right:3px solid var(--denim,#5366DF);font-size:.85rem"><b>رد المتجر</b> <small style="color:var(--ink-soft)">' + esc(fmtT(c.reply.ts)) + '</small><br>' + esc(c.reply.text) + '</div>' : '') +
+        (actions.length ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + actions.join('') + '</div>' : '') + '</div></div>';
+    }).join('');
+  };
+  MRC.attachComments = function (pid) {
+    try { if (MRC._cmtPid != null) db().ref('comments/' + MRC._cmtPid).off('value'); } catch (e) { /* no-op */ }
+    MRC._cmtPid = pid; MRC.comments = [];
+    db().ref('comments/' + pid).on('value', function (s) {
+      var l = []; s.forEach(function (c) { var v = c.val(); if (v && typeof v === 'object') { v._key = c.key; l.push(v); } });
+      l.sort(function (a, b) { return Number(b.ts) - Number(a.ts); }); MRC.comments = l; MRC.renderComments();
+    }, function () { MRC.comments = []; MRC.renderComments(); });
+  };
+  MRC.injectCommentsTab = function () {
+    if ($('mrCmtTabBtn')) return;
+    var tabs = document.querySelector('.pd-tabs'), reviews = $('pdTabReviews'); if (!tabs || !reviews) return;
+    var b = document.createElement('button'); b.className = 'pd-tab-btn'; b.id = 'mrCmtTabBtn'; b.type = 'button'; b.textContent = 'التعليقات';
+    b.onclick = function () {
+      document.querySelectorAll('.pd-tab-btn').forEach(function (x) { x.classList.remove('active'); }); b.classList.add('active');
+      document.querySelectorAll('.pd-tab-content').forEach(function (x) { x.classList.remove('active'); }); $('pdTabComments').classList.add('active');
+    };
+    tabs.appendChild(b);
+    var p = document.createElement('div'); p.id = 'pdTabComments'; p.className = 'pd-tab-content';
+    p.innerHTML = '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px"><textarea id="mrCmtText" rows="2" maxlength="' + CMT_MAX + '" placeholder="اكتب تعليقك…" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:10px;font-family:inherit;background:var(--paper);color:var(--ink)"></textarea>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center"><small id="mrCmtCount" style="color:var(--ink-soft)">0/' + CMT_MAX + '</small><button class="btn btn-primary btn-sm" id="mrCmtSend" type="button">نشر التعليق</button></div></div><div id="mrCmtList"></div>';
+    reviews.after(p);
+    $('mrCmtText').addEventListener('input', function () { $('mrCmtCount').textContent = this.value.length + '/' + CMT_MAX; });
+    $('mrCmtSend').onclick = MRC.postComment;
+  };
+  MRC.postComment = async function () {
+    var u = getUserData();
+    if (!u) { showToast('سجّل دخولك الأول عشان تعلّق', 'info'); if (typeof openUserAuthModal === 'function') openUserAuthModal(); return; }
+    var pid = window._pdProductId, ta = $('mrCmtText'), text = ta.value.trim();
+    if (text.length < 2) { showToast('اكتب تعليق أطول شوية', 'err'); return; }
+    var id = Date.now(), key = id + '_' + MR.uuid().slice(0, 4);
+    var c = { id: id, text: text.slice(0, CMT_MAX), userName: u.name || (u.email || '').split('@')[0], userEmail: u.email || '', userPic: u.picture || '', uid: MR.auth.uid || null, ts: id };
+    var btn = $('mrCmtSend'); btn.disabled = true;
+    var r = await mrWrite(function () { return MR.track(db().ref('comments/' + pid + '/' + key).set(c), 'comment'); }, 'comment');
+    btn.disabled = false;
+    if (r.ok || r.pending) { ta.value = ''; $('mrCmtCount').textContent = '0/' + CMT_MAX; showToast('تم نشر تعليقك ✓', 'ok'); }
+  };
+  MRC.editComment = function (key) {
+    var c = MRC.comments.find(function (x) { return x._key === key; }); if (!c || !isMine(c)) return;
+    MR.modal('تعديل التعليق', '<textarea id="mrCmtEdit" rows="4" maxlength="' + CMT_MAX + '" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:10px;font-family:inherit">' + esc(c.text) + '</textarea>', async function () {
+      var t = $('mrCmtEdit').value.trim(); if (t.length < 2) { showToast('اكتب تعليق أطول شوية', 'err'); return false; }
+      var r = await mrWrite(function () { return MR.track(db().ref('comments/' + MRC._cmtPid + '/' + key).update({ text: t.slice(0, CMT_MAX), edited: Date.now() }), 'comment'); }, 'comment');
+      if (!r.ok && !r.pending) return false;
+      showToast('تم تعديل تعليقك ✓', 'ok');
+    });
+  };
+  MRC.deleteComment = async function (key) {
+    var c = MRC.comments.find(function (x) { return x._key === key; }); if (!c) return;
+    if (!(isMine(c) || MR.can('reviews') || MR.can('support'))) return;
+    if (!await showConfirm('حذف التعليق', 'هل تريد حذف هذا التعليق نهائياً؟')) return;
+    var r = await mrWrite(function () { return MR.track(db().ref('comments/' + MRC._cmtPid + '/' + key).remove(), 'comment'); }, 'comment');
+    if (r.ok || r.pending) { if (!isMine(c)) MR.activity('comment.delete', pname2(MRC._cmtPid), { by: c.userName }); showToast('تم حذف التعليق ✓', 'ok'); }
+  };
+  var pname2 = function (pid) { var p = findProduct(Number(pid)); return p ? p.name : '#' + pid; };
+  MRC.replyComment = function (key) {
+    var c = MRC.comments.find(function (x) { return x._key === key; }); if (!c || !(MR.can('reviews') || MR.can('support'))) return;
+    MR.modal('رد المتجر على ' + (c.userName || ''), '<p style="font-size:.85rem;color:var(--ink-soft)">' + esc(c.text) + '</p><textarea id="mrCmtReply" rows="3" maxlength="' + CMT_MAX + '" placeholder="اكتب الرد… (سيبه فاضي لحذف الرد)" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:10px;font-family:inherit">' + esc((c.reply && c.reply.text) || '') + '</textarea>', async function () {
+      var t = $('mrCmtReply').value.trim();
+      var r = await mrWrite(function () { return MR.track(db().ref('comments/' + MRC._cmtPid + '/' + key + '/reply').set(t ? { text: t.slice(0, CMT_MAX), ts: Date.now(), by: MR.who() } : null), 'comment'); }, 'comment');
+      if (!r.ok && !r.pending) return false;
+      MR.activity('comment.reply', pname2(MRC._cmtPid), {}); showToast('تم الرد ✓', 'ok');
+    });
+  };
+
+  /* ---------------------------------------------------------------
      تهيئة
      --------------------------------------------------------------- */
   MRC.init = function () {
+    MRC.startPointsListeners(); MRC.startTicketsListener();
     MRC.injectFilters(); MRC.injectFooter(); MRC.injectSettings(); MRC.startPublicListeners(); MRC.a11y();
     MRC.refreshFilterOptions(); MRC.renderHomeRows();
   };
